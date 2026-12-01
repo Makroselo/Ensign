@@ -150,6 +150,11 @@ public sealed class SystemMonitorService : IDisposable
         }
     }
 
+    public static bool HasSystemBattery()
+    {
+        return GetSystemPowerStatus(out var status) && status.BatteryFlag is not 128 and not 255;
+    }
+
     private void ReadPowerState(bool notifyAudio)
     {
         if (!GetSystemPowerStatus(out var status))

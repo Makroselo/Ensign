@@ -88,10 +88,11 @@
                                   Height="64"
                                   Click="ToggleSetting_Click" />
                 <controls:RButton x:Name="BtnScreenLock"
-                                  Content="Kilit / Uyku"
+                                  Content="Kilit (Win+L)"
                                   IconGlyph="&#xE72E;"
                                   AccentColor="#F59E0B"
                                   Activated="False"
+                                  ToolTip="Ekran kilitlendiğinde (Win+L) ses çalar"
                                   Margin="3,0,3,0"
                                   Height="64"
                                   Click="ToggleSetting_Click" />
@@ -106,6 +107,7 @@
             </UniformGrid>
 
             <!-- Section 2: Güç & Batarya -->
+            <StackPanel x:Name="PanelBatterySettings">
             <Grid Margin="0,0,0,8">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="&#xE83F;"
@@ -190,6 +192,7 @@
                                VerticalAlignment="Center" />
                 </Border>
             </Grid>
+            </StackPanel>
 
             <CheckBox x:Name="ChkRunAtStartup"
                       Content="Windows Başlangıçta Çalıştır"

@@ -28,7 +28,7 @@ public partial class MainWindow : Window
         new(SystemEventsKeys.StartupOffline, "Açılış (İnternet yok)", "Temel"),
         new(SystemEventsKeys.NetworkLost, "İnternet kopma", "Temel"),
         new(SystemEventsKeys.NetworkRestored, "İnternet gelme", "Temel"),
-        new(SystemEventsKeys.ScreenLock, "Kilit / Uyku", "Temel"),
+        new(SystemEventsKeys.ScreenLock, "Kilit (Win+L)", "Temel"),
         new(SystemEventsKeys.ShutdownFarewell, "Veda", "Temel"),
         new(SystemEventsKeys.BatteryStartupLow, "Düşük batarya açılış", "Laptop Batarya"),
         new(SystemEventsKeys.BatteryLow, "Batarya % düşüş", "Laptop Batarya"),
@@ -42,6 +42,7 @@ public partial class MainWindow : Window
     private readonly SystemMonitorService _monitor;
     private readonly DlcService _dlc;
     private readonly TrayService _tray;
+    private readonly bool _hasBattery = SystemMonitorService.HasSystemBattery();
 
     private AppSettings _settings = new();
     private string _draftActivePackId = PresetIds.Cyclops;
@@ -249,6 +250,7 @@ public partial class MainWindow : Window
         BtnBatteryStartupLow.Activated = _settings.BatteryStartupLowEnabled;
         BtnBatteryLow.Activated = _settings.BatteryLowEnabled;
         BtnPowerCable.Activated = _settings.PowerCableEnabled;
+        PanelBatterySettings.Visibility = _hasBattery ? Visibility.Visible : Visibility.Collapsed;
 
         SliderBatteryThreshold.Value = Math.Clamp(_settings.BatteryThreshold, 10, 95);
         TxtBatteryThresholdValue.Text = $"{(int)SliderBatteryThreshold.Value}%";
@@ -316,7 +318,7 @@ public partial class MainWindow : Window
         if (_draftShowAllPackSounds != _settings.ShowAllPackSounds)
             return true;
 
-        foreach (var def in VoiceEventDefinitions)
+        foreach (var def in GetVisibleVoiceDefinitions())
         {
             var savedVal = _settings.EventVoices.GetValueOrDefault(def.Key, "-");
             var draftVal = _draftEventVoices.GetValueOrDefault(def.Key, "-");
@@ -493,7 +495,7 @@ public partial class MainWindow : Window
         int rollIndex = 0;
 
         string? currentGroup = null;
-        foreach (var def in VoiceEventDefinitions)
+        foreach (var def in GetVisibleVoiceDefinitions())
         {
             var options = _dlc.GetAvailableAudioOptionsForEvent(draftSettings, def.Key);
             if (def.Group != currentGroup)
@@ -1086,12 +1088,17 @@ public partial class MainWindow : Window
             ApplyVoiceDraftToSettings();
     }
 
-    private static HashSet<string> GetChangedVoiceKeys(
+    private IEnumerable<VoiceEventRow> GetVisibleVoiceDefinitions() =>
+        _hasBattery
+            ? VoiceEventDefinitions
+            : VoiceEventDefinitions.Where(d => d.Group != "Laptop Batarya");
+
+    private HashSet<string> GetChangedVoiceKeys(
         IReadOnlyDictionary<string, string> previousVoices,
         IReadOnlyDictionary<string, string> currentVoices)
     {
         var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var def in VoiceEventDefinitions)
+        foreach (var def in GetVisibleVoiceDefinitions())
         {
             var prev = previousVoices.GetValueOrDefault(def.Key, "-");
             var curr = currentVoices.GetValueOrDefault(def.Key, "-");
