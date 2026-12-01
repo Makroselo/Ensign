@@ -46,6 +46,10 @@ Gereksinim: **.NET 10 SDK** (Windows)
 dotnet build Ensign.slnx -c Release
 ```
 
+## Teşekkür
+
+Arayüz tasarımı, özel buton stili (`RButton`) ve koyu tema yaklaşımı [G-Helper](https://github.com/seerge/g-helper) projesinden esinlenilmiştir.
+
 ## Lisans
 
 Bu proje [MIT Lisansı](LICENSE.txt) ile lisanslanmıştır.
