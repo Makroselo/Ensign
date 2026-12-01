@@ -55,6 +55,7 @@ public partial class MainWindow : Window
     private bool _farewellPlayed;
     private bool _dlcLoadedOnce;
     private int _heightAnimationVersion;
+    private bool _lightweightPromptChecked;
 
     public MainWindow()
     {
@@ -79,18 +80,29 @@ public partial class MainWindow : Window
         RefreshVoiceTab();
         _isInitializing = false;
 
-        Loaded += MainWindow_Loaded;
         Closed += MainWindow_Closed;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        WindowThemeHelper.ApplyDarkTitleBar(this);
+        WindowThemeHelper.ApplyDarkTitleBar(this, HideToTray);
     }
 
-    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    protected override void OnStateChanged(EventArgs e)
     {
+        base.OnStateChanged(e);
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+            HideToTray();
+        }
+    }
+
+    public async System.Threading.Tasks.Task InitializeBackgroundAsync()
+    {
+        _ = AutoUpdater.CheckForUpdatesAsync(this);
+
         if (!_dlc.HasPackAudioFiles(PresetIds.Cyclops))
         {
             TxtDataPathInfo.Text = "Cyclops ses paketi indiriliyor...";
@@ -102,7 +114,7 @@ public partial class MainWindow : Window
                 if (await _dlc.EnsureDefaultPackAsync(progress))
                 {
                     RefreshVoiceTab();
-                    TxtDataPathInfo.Text = "%LocalAppData%\\Ensign";
+                    TxtDataPathInfo.Text = string.Empty;
                 }
                 else
                 {
@@ -154,6 +166,7 @@ public partial class MainWindow : Window
 
     public void ShowFromTray()
     {
+        Opacity = 1;
         ShowInTaskbar = true;
         Show();
         if (WindowState == WindowState.Minimized)
@@ -164,6 +177,40 @@ public partial class MainWindow : Window
         Topmost = false;
         Activate();
         Focus();
+
+        if (!_lightweightPromptChecked)
+        {
+            _lightweightPromptChecked = true;
+            _ = CheckAndOfferLightweightSwitchAsync();
+        }
+    }
+
+    public void BeginUpdateShutdown()
+    {
+        _isExiting = true;
+        Application.Current.Shutdown();
+    }
+
+    private async System.Threading.Tasks.Task CheckAndOfferLightweightSwitchAsync()
+    {
+        if (!AutoUpdater.IsStandaloneBuild() || !AutoUpdater.IsDotNet10DesktopRuntimeInstalled())
+            return;
+
+        await System.Threading.Tasks.Task.Delay(350);
+        if (!IsVisible)
+            return;
+
+        var result = MessageBox.Show(
+            this,
+            "Bilgisayarınızda .NET 10 Desktop Runtime kurulu görünüyor.\n\nİsterseniz çok daha hafif olan standart Ensign sürümüne geçiş yapabilirsiniz. Şimdi hafif sürümü indirip geçmek ister misiniz?",
+            "Hafif Sürüm Mevcut",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Information);
+
+        if (result == MessageBoxResult.Yes)
+        {
+            await AutoUpdater.SwitchToLightweightAsync(this);
+        }
     }
 
     private void OnSessionEnding(object sender, SessionEndingEventArgs e)
@@ -179,6 +226,7 @@ public partial class MainWindow : Window
         _tray.Dispose();
         _monitor.Dispose();
         _audio.Dispose();
+        Application.Current.Shutdown();
     }
 
     private void PlayFarewellOnce()
@@ -205,6 +253,7 @@ public partial class MainWindow : Window
         SliderBatteryThreshold.Value = Math.Clamp(_settings.BatteryThreshold, 10, 95);
         TxtBatteryThresholdValue.Text = $"{(int)SliderBatteryThreshold.Value}%";
         ChkRunAtStartup.IsChecked = _settings.RunAtStartup;
+        StartupService.SyncStartupRegistration(_settings.RunAtStartup);
         ResetVoiceDraftFromSettings();
         ChkAllPackSounds.IsChecked = _draftShowAllPackSounds;
 
@@ -614,7 +663,7 @@ public partial class MainWindow : Window
                     }
                     else
                     {
-                        TxtDataPathInfo.Text = "%LocalAppData%\\Ensign";
+                        TxtDataPathInfo.Text = string.Empty;
                     }
                 };
                 Grid.SetColumn(testBtn, 3);

@@ -296,7 +296,7 @@
         <!-- Bottom Footer -->
         <Grid Margin="0,10,0,0">
             <TextBlock x:Name="TxtDataPathInfo"
-                       Text="%LocalAppData%\Ensign"
+                       Text=""
                        FontSize="11"
                        Foreground="{StaticResource TextSecondaryBrush}"
                        VerticalAlignment="Center" />

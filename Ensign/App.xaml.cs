@@ -38,6 +38,10 @@ public partial class App : Application
         StartActivationListener(_listenCts.Token);
 
         base.OnStartup(e);
+
+        var mainWindow = new MainWindow();
+        MainWindow = mainWindow;
+        _ = mainWindow.InitializeBackgroundAsync();
     }
 
     private void StartActivationListener(CancellationToken token)

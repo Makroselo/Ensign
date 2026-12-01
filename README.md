@@ -1,0 +1,51 @@
+# Ensign
+
+Subnautica temalı, sistem olaylarını (açılış, internet bağlantısı, ekran kilidi, kapanış, batarya ve şarj durumu) algılayarak yapay zeka sesleriyle bildiren Windows masaüstü asistanı.
+
+---
+
+## Özellikler
+
+- **Sistem ve Ağ İzleme:** Açılışta internet kontrolü, ağ kopma/gelme bildirimleri, kilit/uyku ve veda sesleri.
+- **Güç ve Batarya Bildirimleri:** Şarj kablosu takma/çıkarma, erken fişten çekme ve ayarlanabilir düşük pil eşiği (`%10 – %95`) uyarıları.
+- **DLC Ses Paketleri:** Uygulama boyutunu küçük tutmak için ses paketleri harici olarak [Ensign-Packs](https://github.com/Makroselo/Ensign-Packs) deposundan indirilir. İlk açılışta varsayılan **Cyclops** paketi otomatik kurulur.
+- **Özel Ses Ekleme (Sürükle & Bırak):** `.mp3`, `.wav`, `.m4a` ve `.wma` dosyalarını doğrudan ilgili olay kutusuna sürükleyip bırakabilir veya tıklayarak seçebilirsiniz.
+- **Sistem Tepsisinde Sessiz Çalışma:** Başlangıçta sağ altta sistem tepsisinde açılır; kapatıldığında veya küçültüldüğünde tepsiye gizlenir.
+- **Tek Örnek & Otomatik Güncelleme:** Uygulama aynı anda birden fazla kez açılmaz (açık pencereyi öne getirir) ve GitHub Releases üzerinden yeni sürümleri otomatik denetler.
+
+---
+
+## Ekran Görüntüleri
+
+| Ayarlar | Ses Tercihleri |
+| :---: | :---: |
+| ![Ayarlar](docs/screenshots/settings.png) | ![Ses Tercihleri](docs/screenshots/voices.jpg) |
+
+| Özel Ses Ekleme | DLC Paketleri |
+| :---: | :---: |
+| ![Ses Ekleme](docs/screenshots/add-sound.jpg) | ![DLC Paketleri](docs/screenshots/dlc.png) |
+
+---
+
+## İndirme ve Kurulum
+
+[Releases](https://github.com/Makroselo/Ensign/releases/latest) sayfasından sisteminize uygun tek-dosya sürümü indirebilirsiniz:
+
+- **`Ensign.exe` (Hafif Sürüm):** Bilgisayarınızda [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) kuruluysa bunu indirin.
+- **`Ensign-Standalone.exe` (Tek Başına Çalışan):** Ek kurulum gerektirmez, doğrudan çalışır.
+
+> **Not:** İndirilen ses paketleri ve ayarlar `%LocalAppData%\Ensign\` klasöründe saklanır.
+
+---
+
+## Derleme (Geliştiriciler İçin)
+
+Gereksinim: **.NET 10 SDK** (Windows)
+
+```powershell
+dotnet build Ensign.slnx -c Release
+```
+
+## Lisans
+
+Bu proje [MIT Lisansı](LICENSE.txt) ile lisanslanmıştır.

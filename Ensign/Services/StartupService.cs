@@ -15,7 +15,7 @@ public static class StartupService
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
+            using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath, writable: true);
             if (key is null)
                 return;
 
@@ -35,6 +35,14 @@ public static class StartupService
         catch
         {
             // Ignore registry access errors.
+        }
+    }
+
+    public static void SyncStartupRegistration(bool enable)
+    {
+        if (enable)
+        {
+            SetRunAtStartup(true);
         }
     }
 }

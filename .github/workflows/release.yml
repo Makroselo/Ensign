@@ -1,0 +1,90 @@
+name: Release Ensign
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (ör. v0.1.0)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve version and tag
+        id: meta
+        shell: pwsh
+        run: |
+          $rawTag = "${{ github.event.inputs.tag }}"
+          if ([string]::IsNullOrWhiteSpace($rawTag)) {
+            $rawTag = "${{ github.ref_name }}"
+          }
+          if (-not $rawTag.StartsWith("v")) {
+            $rawTag = "v$rawTag"
+          }
+          $cleanVersion = $rawTag.TrimStart('v', 'V')
+          if ($cleanVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
+            $cleanVersion = "0.1.0"
+          }
+          "TAG=$rawTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "VERSION=$cleanVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Publish .NET 10 Dependent (Ensign.exe)
+        shell: pwsh
+        run: |
+          dotnet publish Ensign/Ensign.csproj -c Release -r win-x64 --self-contained false `
+            -p:PublishSingleFile=true `
+            -p:Version=${{ steps.meta.outputs.VERSION }} `
+            -o publish/dependent
+
+      - name: Publish Standalone (Ensign-Standalone.exe)
+        shell: pwsh
+        run: |
+          dotnet publish Ensign/Ensign.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DefineConstants=ENSIGN_STANDALONE `
+            -p:Version=${{ steps.meta.outputs.VERSION }} `
+            -o publish/standalone
+          Move-Item -LiteralPath "publish/standalone/Ensign.exe" -Destination "publish/standalone/Ensign-Standalone.exe" -Force
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.TAG }}"
+          $notes = @"
+          ### İndirme Seçenekleri
+          - **Ensign.exe** *(Hafif Sürüm)*: Bilgisayarınızda [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) kuruluysa bunu indirin.
+          - **Ensign-Standalone.exe** *(Tek Başına Çalışan)*: .NET 10 kurulumu gerektirmez, doğrudan çalışır.
+          "@
+
+          $exists = $true
+          try {
+            gh release view $tag | Out-Null
+          } catch {
+            $exists = $false
+          }
+
+          if (-not $exists) {
+            gh release create $tag --title "Ensign $tag" --notes $notes
+          }
+
+          gh release upload $tag "publish/dependent/Ensign.exe" "publish/standalone/Ensign-Standalone.exe" --clobber
