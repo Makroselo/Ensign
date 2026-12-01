@@ -1,0 +1,1143 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+using Ensign.Controls;
+using Ensign.Models;
+using Ensign.Services;
+using Microsoft.Win32;
+using Path = System.IO.Path;
+
+namespace Ensign;
+
+public partial class MainWindow : Window
+{
+    private sealed record VoiceEventRow(string Key, string Label, string Group);
+
+    private static readonly VoiceEventRow[] VoiceEventDefinitions =
+    [
+        new(SystemEventsKeys.StartupOnline, "Açılış (İnternet var)", "Temel"),
+        new(SystemEventsKeys.StartupOffline, "Açılış (İnternet yok)", "Temel"),
+        new(SystemEventsKeys.NetworkLost, "İnternet kopma", "Temel"),
+        new(SystemEventsKeys.NetworkRestored, "İnternet gelme", "Temel"),
+        new(SystemEventsKeys.ScreenLock, "Kilit / Uyku", "Temel"),
+        new(SystemEventsKeys.ShutdownFarewell, "Veda", "Temel"),
+        new(SystemEventsKeys.BatteryStartupLow, "Düşük batarya açılış", "Laptop Batarya"),
+        new(SystemEventsKeys.BatteryLow, "Batarya % düşüş", "Laptop Batarya"),
+        new(SystemEventsKeys.PowerPlugged, "Fişe takılma", "Laptop Batarya"),
+        new(SystemEventsKeys.PowerUnpluggedNormal, "Fişten ayrılma", "Laptop Batarya"),
+        new(SystemEventsKeys.PowerUnpluggedEarly, "Erken fişten çekme", "Laptop Batarya")
+    ];
+
+    private readonly StorageService _storage = new();
+    private readonly AudioService _audio;
+    private readonly SystemMonitorService _monitor;
+    private readonly DlcService _dlc;
+    private readonly TrayService _tray;
+
+    private AppSettings _settings = new();
+    private string _draftActivePackId = PresetIds.Cyclops;
+    private bool _draftShowAllPackSounds;
+    private Dictionary<string, string> _draftEventVoices = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, string> _draftCustomVoices = new(StringComparer.OrdinalIgnoreCase);
+    private bool _isInitializing = true;
+    private bool _isImportMode;
+    private string? _editingEventKey;
+    private bool _isExiting;
+    private bool _farewellPlayed;
+    private bool _dlcLoadedOnce;
+    private int _heightAnimationVersion;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _audio = new AudioService(_storage);
+        _monitor = new SystemMonitorService(_audio, () => _settings);
+        _dlc = new DlcService(_storage);
+        _tray = new TrayService();
+
+        _tray.ShowRequested += () => Dispatcher.InvokeAsync(ShowFromTray);
+        _tray.ExitRequested += () => Dispatcher.InvokeAsync(() =>
+        {
+            _isExiting = true;
+            Close();
+        });
+
+        _monitor.NetworkStatusChanged += OnNetworkStatusChanged;
+        _monitor.PowerStatusChanged += OnPowerStatusChanged;
+        SystemEvents.SessionEnding += OnSessionEnding;
+
+        LoadAndBindSettings();
+        RefreshVoiceTab();
+        _isInitializing = false;
+
+        Loaded += MainWindow_Loaded;
+        Closed += MainWindow_Closed;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        WindowThemeHelper.ApplyDarkTitleBar(this);
+    }
+
+    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (!_dlc.HasPackAudioFiles(PresetIds.Cyclops))
+        {
+            TxtDataPathInfo.Text = "Cyclops ses paketi indiriliyor...";
+            try
+            {
+                var progress = new Progress<double>(p =>
+                    TxtDataPathInfo.Text = $"Cyclops ses paketi indiriliyor... %{p:0}");
+
+                if (await _dlc.EnsureDefaultPackAsync(progress))
+                {
+                    RefreshVoiceTab();
+                    TxtDataPathInfo.Text = "%LocalAppData%\\Ensign";
+                }
+                else
+                {
+                    TxtDataPathInfo.Text = "Cyclops paketi bulunamadı (katalog boş).";
+                }
+            }
+            catch
+            {
+                TxtDataPathInfo.Text = "Cyclops paketi indirilemedi (çevrimdışı veya katalog yok).";
+            }
+        }
+
+        await _monitor.StartAsync();
+    }
+
+    private void OnNetworkStatusChanged(bool isOnline)
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            TxtNetworkStatus.Text = isOnline ? "Ağ: Çevrimiçi" : "Ağ: Çevrimdışı";
+            TxtNetworkStatus.Foreground = isOnline
+                ? new SolidColorBrush(Color.FromRgb(16, 185, 129))
+                : new SolidColorBrush(Color.FromRgb(220, 53, 69));
+        });
+    }
+
+    private void OnPowerStatusChanged(string label)
+    {
+        Dispatcher.InvokeAsync(() => TxtPowerStatus.Text = label);
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_isExiting)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+
+        base.OnClosing(e);
+    }
+
+    private void HideToTray()
+    {
+        ShowInTaskbar = false;
+        Hide();
+    }
+
+    public void ShowFromTray()
+    {
+        ShowInTaskbar = true;
+        Show();
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+        Topmost = true;
+        Topmost = false;
+        Activate();
+        Focus();
+    }
+
+    private void OnSessionEnding(object sender, SessionEndingEventArgs e)
+    {
+        _isExiting = true;
+        PlayFarewellOnce();
+    }
+
+    private void MainWindow_Closed(object? sender, EventArgs e)
+    {
+        SystemEvents.SessionEnding -= OnSessionEnding;
+        PlayFarewellOnce();
+        _tray.Dispose();
+        _monitor.Dispose();
+        _audio.Dispose();
+    }
+
+    private void PlayFarewellOnce()
+    {
+        if (_farewellPlayed || !_settings.ShutdownFarewellEnabled)
+            return;
+
+        _farewellPlayed = true;
+        _audio.PlayBlocking(_settings, SystemEventsKeys.ShutdownFarewell);
+    }
+
+    private void LoadAndBindSettings()
+    {
+        _settings = _storage.LoadSettings();
+
+        BtnStartupNet.Activated = _settings.StartupInternetCheck;
+        BtnNetMonitor.Activated = _settings.InternetMonitorEnabled;
+        BtnScreenLock.Activated = _settings.ScreenLockEnabled;
+        BtnShutdownFarewell.Activated = _settings.ShutdownFarewellEnabled;
+        BtnBatteryStartupLow.Activated = _settings.BatteryStartupLowEnabled;
+        BtnBatteryLow.Activated = _settings.BatteryLowEnabled;
+        BtnPowerCable.Activated = _settings.PowerCableEnabled;
+
+        SliderBatteryThreshold.Value = Math.Clamp(_settings.BatteryThreshold, 10, 95);
+        TxtBatteryThresholdValue.Text = $"{(int)SliderBatteryThreshold.Value}%";
+        ChkRunAtStartup.IsChecked = _settings.RunAtStartup;
+        ResetVoiceDraftFromSettings();
+        ChkAllPackSounds.IsChecked = _draftShowAllPackSounds;
+
+        var version = Assembly.GetExecutingAssembly().GetName().Version;
+        TxtVersion.Text = version is not null
+            ? $"Sürüm: {version.Major}.{version.Minor}.{version.Build}"
+            : "Sürüm: 0.1.0";
+    }
+
+    private void SaveCurrentSettings()
+    {
+        if (_isInitializing)
+            return;
+
+        _settings.StartupInternetCheck = BtnStartupNet.Activated;
+        _settings.InternetMonitorEnabled = BtnNetMonitor.Activated;
+        _settings.ScreenLockEnabled = BtnScreenLock.Activated;
+        _settings.ShutdownFarewellEnabled = BtnShutdownFarewell.Activated;
+        _settings.BatteryStartupLowEnabled = BtnBatteryStartupLow.Activated;
+        _settings.BatteryLowEnabled = BtnBatteryLow.Activated;
+        _settings.PowerCableEnabled = BtnPowerCable.Activated;
+        _settings.BatteryThreshold = (int)SliderBatteryThreshold.Value;
+        _settings.RunAtStartup = ChkRunAtStartup.IsChecked == true;
+
+        _storage.SaveSettings(_settings);
+    }
+
+    private void ResetVoiceDraftFromSettings()
+    {
+        _draftActivePackId = _settings.ActivePackId;
+        _draftShowAllPackSounds = _settings.ShowAllPackSounds;
+        _draftEventVoices = new Dictionary<string, string>(_settings.EventVoices, StringComparer.OrdinalIgnoreCase);
+        _draftCustomVoices = new Dictionary<string, string>(_settings.CustomVoices, StringComparer.OrdinalIgnoreCase);
+        UpdateVoiceActionButtons();
+    }
+
+    private AppSettings CreateVoiceDraftSettings() => new()
+    {
+        ActivePackId = _draftActivePackId,
+        ShowAllPackSounds = _draftShowAllPackSounds,
+        EventVoices = _draftEventVoices,
+        CustomVoices = _draftCustomVoices
+    };
+
+    private void ApplyVoiceDraftToSettings()
+    {
+        _settings.ActivePackId = _draftActivePackId;
+        _settings.ShowAllPackSounds = _draftShowAllPackSounds;
+        _settings.EventVoices = new Dictionary<string, string>(_draftEventVoices, StringComparer.OrdinalIgnoreCase);
+        _settings.CustomVoices = new Dictionary<string, string>(_draftCustomVoices, StringComparer.OrdinalIgnoreCase);
+        _storage.SaveSettings(_settings);
+        UpdateVoiceActionButtons();
+    }
+
+    private bool HasVoiceChangesFromSaved()
+    {
+        if (!string.Equals(_draftActivePackId, _settings.ActivePackId, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (_draftShowAllPackSounds != _settings.ShowAllPackSounds)
+            return true;
+
+        foreach (var def in VoiceEventDefinitions)
+        {
+            var savedVal = _settings.EventVoices.GetValueOrDefault(def.Key, "-");
+            var draftVal = _draftEventVoices.GetValueOrDefault(def.Key, "-");
+            if (!string.Equals(savedVal, draftVal, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private void UpdateVoiceActionButtons()
+    {
+        bool hasChanges = HasVoiceChangesFromSaved();
+        BtnVoiceRevert.IsEnabled = hasChanges;
+        BtnVoiceSave.IsEnabled = hasChanges;
+        BtnVoiceSave.Activated = hasChanges;
+    }
+
+    private async void TabButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RButton clicked)
+            return;
+
+        await SwitchToTabAsync(clicked);
+    }
+
+    private async System.Threading.Tasks.Task SwitchToTabAsync(RButton targetTab, IReadOnlySet<string>? animatedVoiceKeys = null)
+    {
+        int currentIndex = GetActiveTabIndex();
+        int targetIndex = GetTabIndex(targetTab);
+        var targetView = GetTabView(targetTab);
+
+        if (currentIndex == targetIndex && targetView.Visibility == Visibility.Visible)
+            return;
+
+        double fromHeight = ActualHeight > 0 ? ActualHeight : Height;
+        int direction = targetIndex >= currentIndex ? 1 : -1;
+
+        TabSettings.Activated = targetTab == TabSettings;
+        TabVoices.Activated = targetTab == TabVoices;
+        TabDlc.Activated = targetTab == TabDlc;
+
+        if (targetTab == TabVoices)
+        {
+            RefreshVoiceTab(animatedVoiceKeys);
+            UpdateVoiceActionButtons();
+        }
+
+        ViewSettings.Visibility = targetTab == TabSettings ? Visibility.Visible : Visibility.Collapsed;
+        ViewVoices.Visibility = targetTab == TabVoices ? Visibility.Visible : Visibility.Collapsed;
+        ViewDlc.Visibility = targetTab == TabDlc ? Visibility.Visible : Visibility.Collapsed;
+
+        AnimateTabTransition(targetView, direction);
+        AnimateWindowHeightToContent(fromHeight);
+
+        if (targetTab == TabDlc)
+        {
+            if (!_dlcLoadedOnce)
+            {
+                _dlcLoadedOnce = true;
+                await LoadDlcCatalogAsync();
+            }
+            else
+            {
+                RefreshDlcActionButtons();
+            }
+        }
+    }
+
+    private int GetActiveTabIndex()
+    {
+        if (TabVoices.Activated) return 1;
+        if (TabDlc.Activated) return 2;
+        return 0;
+    }
+
+    private int GetTabIndex(RButton tab)
+    {
+        if (tab == TabVoices) return 1;
+        if (tab == TabDlc) return 2;
+        return 0;
+    }
+
+    private FrameworkElement GetTabView(RButton tab)
+    {
+        if (tab == TabVoices) return ViewVoices;
+        if (tab == TabDlc) return ViewDlc;
+        return ViewSettings;
+    }
+
+    private static void AnimateTabTransition(FrameworkElement view, int direction)
+    {
+        var translate = new TranslateTransform(direction * 26, 0);
+        view.RenderTransform = translate;
+        view.Opacity = 0.0;
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var slideAnim = new DoubleAnimation(direction * 26, 0, TimeSpan.FromMilliseconds(240))
+        {
+            EasingFunction = ease
+        };
+        var fadeAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(200))
+        {
+            EasingFunction = ease
+        };
+
+        translate.BeginAnimation(TranslateTransform.XProperty, slideAnim);
+        view.BeginAnimation(OpacityProperty, fadeAnim);
+    }
+
+    private void AnimateWindowHeightToContent(double? explicitFromHeight = null)
+    {
+        if (!IsVisible || RootPanel.ActualWidth <= 0)
+        {
+            SizeToContent = SizeToContent.Height;
+            return;
+        }
+
+        double fromHeight = explicitFromHeight ?? ActualHeight;
+        double chromeHeight = Math.Max(0, ActualHeight - RootPanel.ActualHeight);
+
+        RootPanel.Measure(new Size(RootPanel.ActualWidth, double.PositiveInfinity));
+        double toHeight = Math.Ceiling(RootPanel.DesiredSize.Height + chromeHeight);
+
+        if (double.IsNaN(fromHeight) || fromHeight <= 0 || Math.Abs(toHeight - fromHeight) < 1.5)
+        {
+            SizeToContent = SizeToContent.Height;
+            return;
+        }
+
+        int version = ++_heightAnimationVersion;
+        SizeToContent = SizeToContent.Manual;
+        BeginAnimation(HeightProperty, null);
+
+        var heightAnim = new DoubleAnimation(fromHeight, toHeight, TimeSpan.FromMilliseconds(260))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+        };
+        heightAnim.Completed += (_, _) =>
+        {
+            if (version != _heightAnimationVersion)
+                return;
+
+            BeginAnimation(HeightProperty, null);
+            SizeToContent = SizeToContent.Height;
+        };
+
+        BeginAnimation(HeightProperty, heightAnim);
+    }
+
+    private void RefreshVoiceTab(IReadOnlySet<string>? animatedKeys = null)
+    {
+        bool prevInit = _isInitializing;
+        _isInitializing = true;
+
+        var presets = _dlc.GetPresets();
+        CmbActivePack.ItemsSource = presets;
+        CmbActivePack.SelectedItem = presets.FirstOrDefault(
+            p => string.Equals(p.Id, _draftActivePackId, StringComparison.OrdinalIgnoreCase)) ?? presets[0];
+        ChkAllPackSounds.IsChecked = _draftShowAllPackSounds;
+
+        BuildVoiceRows(animatedKeys);
+
+        _isInitializing = prevInit;
+    }
+
+    private void BuildVoiceRows(IReadOnlySet<string>? animatedKeys = null)
+    {
+        bool prevInit = _isInitializing;
+        _isInitializing = true;
+
+        PanelVoiceRows.Children.Clear();
+        var draftSettings = CreateVoiceDraftSettings();
+        int rollIndex = 0;
+
+        string? currentGroup = null;
+        foreach (var def in VoiceEventDefinitions)
+        {
+            var options = _dlc.GetAvailableAudioOptionsForEvent(draftSettings, def.Key);
+            if (def.Group != currentGroup)
+            {
+                currentGroup = def.Group;
+                PanelVoiceRows.Children.Add(new TextBlock
+                {
+                    Text = currentGroup,
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = (Brush)FindResource("TextPrimaryBrush"),
+                    Margin = new Thickness(0, PanelVoiceRows.Children.Count == 0 ? 0 : 10, 0, 6)
+                });
+            }
+
+            var rowGrid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(145) });
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var label = new TextBlock
+            {
+                Text = def.Label,
+                FontSize = 12,
+                Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(label, 0);
+
+            if (_isImportMode && _editingEventKey == def.Key)
+            {
+                var combo = new ComboBox { ItemsSource = options };
+                var selected = ResolveSelectedOption(options, _draftEventVoices.GetValueOrDefault(def.Key, "-"));
+                combo.SelectedItem = selected;
+
+                var deleteBtn = new RButton
+                {
+                    Content = "Sil",
+                    CompactLayout = true,
+                    Height = 30,
+                    Width = 44,
+                    Padding = new Thickness(6, 2, 6, 2),
+                    Margin = new Thickness(0, 0, 6, 0),
+                    FontSize = 11.5,
+                    AccentColor = Color.FromRgb(220, 53, 69),
+                    Activated = true,
+                    IsEnabled = _dlc.IsCustomSound(selected.Value),
+                    ToolTip = "Yalnızca kendi eklediğiniz (custom) sesler silinebilir"
+                };
+
+                combo.SelectionChanged += (_, _) =>
+                {
+                    if (_isInitializing || combo.SelectedItem is not DlcService.AudioOption chosen)
+                        return;
+
+                    AssignSoundToEvent(def.Key, chosen.Value);
+                    deleteBtn.IsEnabled = _dlc.IsCustomSound(chosen.Value);
+                };
+                Grid.SetColumn(combo, 1);
+
+                deleteBtn.Click += (_, _) =>
+                {
+                    if (combo.SelectedItem is not DlcService.AudioOption chosen || !_dlc.DeleteCustomSound(chosen.Value))
+                        return;
+
+                    ClearDeletedSoundFromDictionary(_draftEventVoices, chosen.Value);
+                    ClearDeletedSoundFromDictionary(_draftCustomVoices, chosen.Value);
+                    ClearDeletedSoundFromDictionary(_settings.EventVoices, chosen.Value);
+                    ClearDeletedSoundFromDictionary(_settings.CustomVoices, chosen.Value);
+
+                    _storage.SaveSettings(_settings);
+                    UpdateVoiceActionButtons();
+                    BuildVoiceRows();
+                };
+
+                var editDoneBtn = new RButton
+                {
+                    Content = "Düzenle",
+                    CompactLayout = true,
+                    Height = 30,
+                    Width = 64,
+                    Padding = new Thickness(6, 2, 6, 2),
+                    FontSize = 11.5,
+                    Activated = true
+                };
+                editDoneBtn.Click += (_, _) =>
+                {
+                    _editingEventKey = null;
+                    BuildVoiceRows();
+                };
+
+                var actionsPanel = new StackPanel { Orientation = Orientation.Horizontal };
+                actionsPanel.Children.Add(deleteBtn);
+                actionsPanel.Children.Add(editDoneBtn);
+                Grid.SetColumn(actionsPanel, 3);
+
+                rowGrid.Children.Add(label);
+                rowGrid.Children.Add(combo);
+                rowGrid.Children.Add(actionsPanel);
+            }
+            else if (_isImportMode)
+            {
+                var dropBox = CreateDropZone(def.Key);
+                Grid.SetColumn(dropBox, 1);
+
+                var editBtn = new RButton
+                {
+                    Content = "Düzenle",
+                    CompactLayout = true,
+                    Height = 32,
+                    Width = 64,
+                    Padding = new Thickness(6, 2, 6, 2),
+                    FontSize = 11.5
+                };
+                editBtn.Click += (_, _) =>
+                {
+                    _editingEventKey = def.Key;
+                    BuildVoiceRows();
+                };
+                Grid.SetColumn(editBtn, 3);
+
+                rowGrid.Children.Add(label);
+                rowGrid.Children.Add(dropBox);
+                rowGrid.Children.Add(editBtn);
+            }
+            else
+            {
+                var combo = new ComboBox { ItemsSource = options };
+                var selected = ResolveSelectedOption(options, _draftEventVoices.GetValueOrDefault(def.Key, "-"));
+                combo.SelectedItem = selected;
+                combo.SelectionChanged += (_, _) =>
+                {
+                    if (_isInitializing || combo.SelectedItem is not DlcService.AudioOption chosen)
+                        return;
+
+                    AssignSoundToEvent(def.Key, chosen.Value);
+                };
+
+                var comboHost = new Border
+                {
+                    ClipToBounds = true,
+                    Child = combo
+                };
+                if (animatedKeys is not null && animatedKeys.Contains(def.Key))
+                {
+                    AnimateVoiceControlRoll(combo, rollIndex++);
+                }
+                Grid.SetColumn(comboHost, 1);
+
+                var testBtn = new RButton
+                {
+                    Content = "Dene",
+                    CompactLayout = true,
+                    Height = 30,
+                    Width = 58,
+                    Padding = new Thickness(6, 2, 6, 2),
+                    FontSize = 11.5
+                };
+                testBtn.Click += (_, _) =>
+                {
+                    var previewSettings = CreateVoiceDraftSettings();
+                    if (!_audio.EnqueueEventSound(previewSettings, def.Key))
+                    {
+                        var expected = previewSettings.EventVoices.GetValueOrDefault(def.Key, "-");
+                        TxtDataPathInfo.Text = $"Ses bulunamadı: {expected} (Audio\\{previewSettings.ActivePackId})";
+                    }
+                    else
+                    {
+                        TxtDataPathInfo.Text = "%LocalAppData%\\Ensign";
+                    }
+                };
+                Grid.SetColumn(testBtn, 3);
+
+                rowGrid.Children.Add(label);
+                rowGrid.Children.Add(comboHost);
+                rowGrid.Children.Add(testBtn);
+            }
+
+            PanelVoiceRows.Children.Add(rowGrid);
+        }
+
+        _isInitializing = prevInit;
+    }
+
+    private Grid CreateDropZone(string eventKey)
+    {
+        var restStroke = new SolidColorBrush(Color.FromRgb(102, 102, 102));
+        var activeStroke = new SolidColorBrush(Color.FromRgb(0, 168, 255));
+        var restFill = new SolidColorBrush(Color.FromRgb(36, 36, 36));
+        var activeFill = new SolidColorBrush(Color.FromRgb(30, 46, 60));
+
+        var rect = new Rectangle
+        {
+            Stroke = restStroke,
+            StrokeThickness = 1.5,
+            StrokeDashArray = [4, 3],
+            Fill = restFill,
+            RadiusX = 5,
+            RadiusY = 5
+        };
+
+        var plus = new TextBlock
+        {
+            Text = "\uE710",
+            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontSize = 14,
+            Foreground = new SolidColorBrush(Color.FromRgb(161, 161, 170)),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+
+        var zone = new Grid
+        {
+            Height = 32,
+            AllowDrop = true,
+            Background = Brushes.Transparent,
+            Cursor = System.Windows.Input.Cursors.Hand,
+            ToolTip = "Tıklayın veya ses dosyasını (.wav, .mp3, .m4a, .wma) buraya sürükleyip bırakın"
+        };
+        zone.Children.Add(rect);
+        zone.Children.Add(plus);
+
+        zone.MouseEnter += (_, _) =>
+        {
+            rect.Stroke = activeStroke;
+            rect.Fill = activeFill;
+        };
+
+        zone.MouseLeave += (_, _) =>
+        {
+            rect.Stroke = restStroke;
+            rect.Fill = restFill;
+        };
+
+        zone.MouseLeftButtonUp += (_, _) => PickAudioFileForEvent(eventKey);
+
+        zone.DragEnter += (_, e) =>
+        {
+            if (GetFirstDroppedAudioFile(e.Data) is not null)
+            {
+                rect.Stroke = activeStroke;
+                rect.Fill = activeFill;
+                e.Effects = DragDropEffects.Copy;
+            }
+            else
+            {
+                e.Effects = DragDropEffects.None;
+            }
+            e.Handled = true;
+        };
+
+        zone.DragOver += (_, e) =>
+        {
+            e.Effects = GetFirstDroppedAudioFile(e.Data) is not null
+                ? DragDropEffects.Copy
+                : DragDropEffects.None;
+            e.Handled = true;
+        };
+
+        zone.DragLeave += (_, _) =>
+        {
+            rect.Stroke = restStroke;
+            rect.Fill = restFill;
+        };
+
+        zone.Drop += (_, e) =>
+        {
+            rect.Stroke = restStroke;
+            rect.Fill = restFill;
+
+            var file = GetFirstDroppedAudioFile(e.Data);
+            if (file is not null)
+            {
+                ImportAndAssignToEvent(eventKey, file);
+            }
+            e.Handled = true;
+        };
+
+        return zone;
+    }
+
+    private static string? GetFirstDroppedAudioFile(IDataObject data)
+    {
+        if (!data.GetDataPresent(DataFormats.FileDrop))
+            return null;
+
+        if (data.GetData(DataFormats.FileDrop) is not string[] files)
+            return null;
+
+        return files.FirstOrDefault(DlcService.IsSupportedAudioFile);
+    }
+
+    private void PickAudioFileForEvent(string eventKey)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Bu Olay İçin Ses Seç",
+            Filter = "Ses Dosyaları (*.wav;*.mp3;*.m4a;*.wma)|*.wav;*.mp3;*.m4a;*.wma",
+            Multiselect = false
+        };
+
+        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FileName))
+        {
+            ImportAndAssignToEvent(eventKey, dialog.FileName);
+        }
+    }
+
+    private void ImportAndAssignToEvent(string eventKey, string sourceFile)
+    {
+        var relative = _dlc.ImportCustomSoundForEvent(eventKey, sourceFile);
+        if (relative is null)
+            return;
+
+        AssignSoundToEvent(eventKey, relative);
+
+        _isImportMode = false;
+        _editingEventKey = null;
+        BtnAddCustomSound.Activated = false;
+        BuildVoiceRows();
+    }
+
+    private void AssignSoundToEvent(string eventKey, string chosen)
+    {
+        _draftEventVoices[eventKey] = chosen;
+        _draftCustomVoices = new Dictionary<string, string>(_draftEventVoices, StringComparer.OrdinalIgnoreCase);
+
+        if (!string.Equals(_draftActivePackId, PresetIds.Custom, StringComparison.OrdinalIgnoreCase))
+        {
+            _draftActivePackId = PresetIds.Custom;
+            SwitchPresetComboToCustom();
+        }
+
+        UpdateVoiceActionButtons();
+    }
+
+    private static void ClearDeletedSoundFromDictionary(Dictionary<string, string> map, string deletedPath)
+    {
+        foreach (var key in map.Keys.ToList())
+        {
+            if (string.Equals(map[key], deletedPath, StringComparison.OrdinalIgnoreCase))
+                map[key] = "-";
+        }
+    }
+
+    private static DlcService.AudioOption ResolveSelectedOption(List<DlcService.AudioOption> options, string current)
+    {
+        var exact = options.FirstOrDefault(o => string.Equals(o.Value, current, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null)
+            return exact;
+
+        var mp3Fallback = Path.ChangeExtension(current, ".mp3");
+        var mp3Match = options.FirstOrDefault(o => string.Equals(o.Value, mp3Fallback, StringComparison.OrdinalIgnoreCase));
+        if (mp3Match is not null)
+            return mp3Match;
+
+        return options[0];
+    }
+
+    private void SwitchPresetComboToCustom()
+    {
+        if (CmbActivePack.ItemsSource is not IEnumerable<DlcService.PresetOption> presets)
+            return;
+
+        var custom = presets.FirstOrDefault(
+            p => string.Equals(p.Id, PresetIds.Custom, StringComparison.OrdinalIgnoreCase));
+        if (custom is null)
+            return;
+
+        _isInitializing = true;
+        CmbActivePack.SelectedItem = custom;
+        _isInitializing = false;
+    }
+
+    private async System.Threading.Tasks.Task LoadDlcCatalogAsync()
+    {
+        PanelDlcList.Children.Clear();
+        TxtDlcStatus.Text = "Katalog yükleniyor...";
+        BtnRefreshDlc.IsEnabled = false;
+
+        try
+        {
+            var catalog = await _dlc.FetchCatalogAsync();
+            var installed = _storage.LoadInstalledPacks();
+
+            if (catalog.Count == 0)
+            {
+                TxtDlcStatus.Text = "Katalogda henüz paket bulunamadı.";
+                return;
+            }
+
+            TxtDlcStatus.Text = $"{catalog.Count} ses paketi listelendi";
+
+            foreach (var pack in catalog)
+            {
+                var existing = installed.FirstOrDefault(
+                    p => string.Equals(p.Id, pack.Id, StringComparison.OrdinalIgnoreCase));
+
+                var card = new Border
+                {
+                    Background = (Brush)FindResource("SurfaceBgBrush"),
+                    BorderBrush = (Brush)FindResource("BorderRestBrush"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(0, 0, 0, 8)
+                };
+
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(95) });
+
+                var info = new StackPanel();
+                info.Children.Add(new TextBlock
+                {
+                    Text = $"{pack.Name}  (v{pack.Version})",
+                    FontSize = 13,
+                    FontWeight = FontWeights.SemiBold
+                });
+                info.Children.Add(new TextBlock
+                {
+                    Text = pack.Description,
+                    FontSize = 11.5,
+                    Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 8, 0)
+                });
+                Grid.SetColumn(info, 0);
+
+                bool isUpToDate = existing is not null && existing.Version == pack.Version;
+                bool isCurrentlyActive = isUpToDate &&
+                    string.Equals(_settings.ActivePackId, pack.Id, StringComparison.OrdinalIgnoreCase);
+
+                var actionBtn = new RButton
+                {
+                    Content = existing is null ? "İndir" : isUpToDate ? "Uygula" : "Güncelle",
+                    CompactLayout = true,
+                    Height = 32,
+                    AccentColor = Color.FromRgb(16, 185, 129),
+                    Activated = existing is not null && !isCurrentlyActive,
+                    IsEnabled = !isCurrentlyActive,
+                    Tag = pack.Id
+                };
+                actionBtn.Click += async (_, _) =>
+                {
+                    actionBtn.IsEnabled = false;
+                    try
+                    {
+                        if (existing is null || existing.Version != pack.Version)
+                        {
+                            var progress = new Progress<double>(p => actionBtn.Content = $"%{p:0}");
+                            await _dlc.DownloadAndInstallPackAsync(pack, progress);
+                            existing = _storage.LoadInstalledPacks().FirstOrDefault(
+                                p => string.Equals(p.Id, pack.Id, StringComparison.OrdinalIgnoreCase));
+                            actionBtn.Content = "Uygula";
+                            TxtDlcStatus.Text = $"{pack.Name} indirildi.";
+                        }
+
+                        if (!string.Equals(_settings.ActivePackId, pack.Id, StringComparison.OrdinalIgnoreCase))
+                        {
+                            await SwitchToTabAsync(TabVoices);
+                            await System.Threading.Tasks.Task.Delay(320);
+
+                            if (ViewVoices.Visibility == Visibility.Visible)
+                            {
+                                var previousVoices = new Dictionary<string, string>(_draftEventVoices, StringComparer.OrdinalIgnoreCase);
+                                _draftActivePackId = pack.Id;
+                                var presets = _dlc.GetPresets();
+                                var selectedPreset = presets.FirstOrDefault(
+                                    p => string.Equals(p.Id, pack.Id, StringComparison.OrdinalIgnoreCase));
+                                if (selectedPreset?.DefaultMappings is not null)
+                                {
+                                    _draftEventVoices = new Dictionary<string, string>(
+                                        selectedPreset.DefaultMappings,
+                                        StringComparer.OrdinalIgnoreCase);
+                                }
+                                else if (pack.DefaultMappings.Count > 0)
+                                {
+                                    _draftEventVoices = new Dictionary<string, string>(
+                                        pack.DefaultMappings,
+                                        StringComparer.OrdinalIgnoreCase);
+                                }
+
+                                var changedKeys = GetChangedVoiceKeys(previousVoices, _draftEventVoices);
+                                RefreshVoiceTab(changedKeys);
+                                UpdateVoiceActionButtons();
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        TxtDlcStatus.Text = $"İndirme hatası: {ex.Message}";
+                    }
+                    finally
+                    {
+                        RefreshDlcActionButtons();
+                    }
+                };
+                Grid.SetColumn(actionBtn, 1);
+
+                grid.Children.Add(info);
+                grid.Children.Add(actionBtn);
+                card.Child = grid;
+                PanelDlcList.Children.Add(card);
+            }
+        }
+        catch
+        {
+            TxtDlcStatus.Text = "Katalog alınamadı (çevrimdışı veya repo henüz hazır değil).";
+        }
+        finally
+        {
+            BtnRefreshDlc.IsEnabled = true;
+            if (ViewDlc.Visibility == Visibility.Visible)
+            {
+                AnimateWindowHeightToContent();
+            }
+        }
+    }
+
+    private void RefreshDlcActionButtons()
+    {
+        foreach (var child in PanelDlcList.Children)
+        {
+            if (child is not Border { Child: Grid cardGrid })
+                continue;
+
+            foreach (var element in cardGrid.Children)
+            {
+                if (element is not RButton { Tag: string packId } btn)
+                    continue;
+
+                bool isApplyBtn = string.Equals(btn.Content?.ToString(), "Uygula", StringComparison.OrdinalIgnoreCase);
+                bool isCurrentlyActive = isApplyBtn &&
+                    string.Equals(_settings.ActivePackId, packId, StringComparison.OrdinalIgnoreCase);
+
+                btn.IsEnabled = !isCurrentlyActive;
+                btn.Activated = isApplyBtn && !isCurrentlyActive;
+            }
+        }
+    }
+
+    private void CmbActivePack_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing || CmbActivePack.SelectedItem is not DlcService.PresetOption preset)
+            return;
+
+        var previousVoices = new Dictionary<string, string>(_draftEventVoices, StringComparer.OrdinalIgnoreCase);
+        _draftActivePackId = preset.Id;
+
+        if (string.Equals(preset.Id, PresetIds.Custom, StringComparison.OrdinalIgnoreCase))
+        {
+            _draftEventVoices = new Dictionary<string, string>(_draftCustomVoices, StringComparer.OrdinalIgnoreCase);
+        }
+        else if (preset.DefaultMappings is not null)
+        {
+            _draftEventVoices = new Dictionary<string, string>(preset.DefaultMappings, StringComparer.OrdinalIgnoreCase);
+        }
+
+        var changedKeys = GetChangedVoiceKeys(previousVoices, _draftEventVoices);
+        UpdateVoiceActionButtons();
+        BuildVoiceRows(changedKeys);
+    }
+
+    private void ChkAllPackSounds_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing)
+            return;
+
+        _draftShowAllPackSounds = ChkAllPackSounds.IsChecked == true;
+        UpdateVoiceActionButtons();
+        BuildVoiceRows();
+    }
+
+    private void BtnVoiceRevert_Click(object sender, RoutedEventArgs e)
+    {
+        var previousVoices = new Dictionary<string, string>(_draftEventVoices, StringComparer.OrdinalIgnoreCase);
+        _isImportMode = false;
+        _editingEventKey = null;
+        BtnAddCustomSound.Activated = false;
+        ResetVoiceDraftFromSettings();
+        var changedKeys = GetChangedVoiceKeys(previousVoices, _draftEventVoices);
+        RefreshVoiceTab(changedKeys);
+    }
+
+    private void BtnVoiceSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (HasVoiceChangesFromSaved())
+            ApplyVoiceDraftToSettings();
+    }
+
+    private static HashSet<string> GetChangedVoiceKeys(
+        IReadOnlyDictionary<string, string> previousVoices,
+        IReadOnlyDictionary<string, string> currentVoices)
+    {
+        var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var def in VoiceEventDefinitions)
+        {
+            var prev = previousVoices.GetValueOrDefault(def.Key, "-");
+            var curr = currentVoices.GetValueOrDefault(def.Key, "-");
+            if (!string.Equals(prev, curr, StringComparison.OrdinalIgnoreCase))
+                changed.Add(def.Key);
+        }
+        return changed;
+    }
+
+    private static void AnimateVoiceControlRoll(FrameworkElement target, int staggerIndex)
+    {
+        var translate = new TranslateTransform(0, 16);
+        var scale = new ScaleTransform(1, 0.82);
+        var group = new TransformGroup();
+        group.Children.Add(scale);
+        group.Children.Add(translate);
+
+        target.RenderTransformOrigin = new Point(0.5, 0.5);
+        target.RenderTransform = group;
+        target.Opacity = 0.0;
+
+        var delay = TimeSpan.FromMilliseconds(staggerIndex * 28);
+        var duration = TimeSpan.FromMilliseconds(240);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        var slideAnim = new DoubleAnimation(16, 0, duration)
+        {
+            BeginTime = delay,
+            EasingFunction = ease
+        };
+        var scaleAnim = new DoubleAnimation(0.82, 1.0, duration)
+        {
+            BeginTime = delay,
+            EasingFunction = ease
+        };
+        var fadeAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180))
+        {
+            BeginTime = delay,
+            EasingFunction = ease
+        };
+
+        translate.BeginAnimation(TranslateTransform.YProperty, slideAnim);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+        target.BeginAnimation(OpacityProperty, fadeAnim);
+    }
+
+    private void BtnAddCustomSound_Click(object sender, RoutedEventArgs e)
+    {
+        _isImportMode = !_isImportMode;
+        if (!_isImportMode)
+        {
+            _editingEventKey = null;
+        }
+        BtnAddCustomSound.Activated = _isImportMode;
+        BuildVoiceRows();
+    }
+
+    private void BtnOpenAudioFolder_Click(object sender, RoutedEventArgs e)
+    {
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = _storage.AudioRootPath,
+            UseShellExecute = true
+        });
+    }
+
+    private async void BtnRefreshDlc_Click(object sender, RoutedEventArgs e)
+    {
+        await LoadDlcCatalogAsync();
+    }
+
+    private void ToggleSetting_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RButton button)
+            return;
+
+        button.Activated = !button.Activated;
+        SaveCurrentSettings();
+    }
+
+    private void SliderBatteryThreshold_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (TxtBatteryThresholdValue is null)
+            return;
+
+        TxtBatteryThresholdValue.Text = $"{(int)e.NewValue}%";
+        SaveCurrentSettings();
+    }
+
+    private void ChkRunAtStartup_Changed(object sender, RoutedEventArgs e)
+    {
+        SaveCurrentSettings();
+        if (!_isInitializing)
+        {
+            StartupService.SetRunAtStartup(_settings.RunAtStartup);
+        }
+    }
+}

@@ -1,0 +1,230 @@
+using System;
+using System.IO;
+using System.Media;
+using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using Ensign.Models;
+
+namespace Ensign.Services;
+
+/// <summary>
+/// Non-blocking sequential audio playback queue supporting .wav, .mp3, .m4a, and .wma files.
+/// </summary>
+public sealed class AudioService : IDisposable
+{
+    private readonly StorageService _storage;
+    private readonly Channel<(string Path, double Volume)> _queue = Channel.CreateUnbounded<(string, double)>();
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Task _workerTask;
+
+    public AudioService(StorageService storage)
+    {
+        _storage = storage;
+        _workerTask = Task.Run(ProcessQueueAsync);
+    }
+
+    public bool EnqueueEventSound(AppSettings settings, string eventKey)
+    {
+        var path = ResolveAudioPath(settings, eventKey);
+        if (path is null)
+            return false;
+
+        _queue.Writer.TryWrite((path, Math.Clamp(settings.Volume, 0.0, 1.0)));
+        return true;
+    }
+
+    public void EnqueueFile(string filePath, double volume = 1.0)
+    {
+        if (File.Exists(filePath))
+        {
+            _queue.Writer.TryWrite((filePath, Math.Clamp(volume, 0.0, 1.0)));
+        }
+    }
+
+    public void PlayBlocking(AppSettings settings, string eventKey)
+    {
+        var path = ResolveAudioPath(settings, eventKey);
+        if (path is null)
+            return;
+
+        try
+        {
+            if (path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+            {
+                using var player = new SoundPlayer(path);
+                player.PlaySync();
+                return;
+            }
+
+            PlayViaMediaPlayerAsync(path, Math.Clamp(settings.Volume, 0.0, 1.0), CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+        }
+        catch
+        {
+            // Ignore audio device errors during shutdown.
+        }
+    }
+
+    public bool EnqueueNamedSound(AppSettings settings, string fileName)
+    {
+        var path = ResolveFilePath(settings, fileName);
+        if (path is null)
+            return false;
+
+        _queue.Writer.TryWrite((path, Math.Clamp(settings.Volume, 0.0, 1.0)));
+        return true;
+    }
+
+    public string? ResolveAudioPath(AppSettings settings, string eventKey)
+    {
+        if (!settings.EventVoices.TryGetValue(eventKey, out var fileName) || string.IsNullOrWhiteSpace(fileName) || fileName == "-")
+            return null;
+
+        return ResolveFilePath(settings, fileName);
+    }
+
+    private string? ResolveFilePath(AppSettings settings, string fileName)
+    {
+
+        var packDir = _storage.GetPackAudioDirectory(settings.ActivePackId);
+        var packFile = Path.Combine(packDir, fileName);
+        if (File.Exists(packFile))
+            return packFile;
+
+        var rootFile = Path.Combine(_storage.AudioRootPath, fileName);
+        if (File.Exists(rootFile))
+            return rootFile;
+
+        // Fallback: search packDir first, then all of AudioRootPath ignoring '-' vs '_' differences.
+        var normalizedTarget = NormalizeName(Path.GetFileNameWithoutExtension(fileName));
+
+        if (Directory.Exists(packDir))
+        {
+            foreach (var candidate in Directory.EnumerateFiles(packDir, "*.*", SearchOption.AllDirectories))
+            {
+                if (NormalizeName(Path.GetFileNameWithoutExtension(candidate)) == normalizedTarget)
+                    return candidate;
+            }
+        }
+
+        if (Directory.Exists(_storage.AudioRootPath))
+        {
+            foreach (var candidate in Directory.EnumerateFiles(_storage.AudioRootPath, "*.*", SearchOption.AllDirectories))
+            {
+                if (NormalizeName(Path.GetFileNameWithoutExtension(candidate)) == normalizedTarget)
+                    return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static string NormalizeName(string name) =>
+        name.Replace('_', '-').Replace(" ", "-").ToLowerInvariant();
+
+    private async Task ProcessQueueAsync()
+    {
+        try
+        {
+            await foreach (var (path, volume) in _queue.Reader.ReadAllAsync(_cts.Token))
+            {
+                try
+                {
+                    if (path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using var player = new SoundPlayer(path);
+                        player.PlaySync();
+                    }
+                    else
+                    {
+                        await PlayViaMediaPlayerAsync(path, volume, _cts.Token);
+                    }
+                }
+                catch
+                {
+                    // Ignore corrupted or unsupported audio files.
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static async Task PlayViaMediaPlayerAsync(string path, double volume, CancellationToken ct)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted)
+            return;
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        MediaPlayer? activePlayer = null;
+
+        await dispatcher.InvokeAsync(() =>
+        {
+            var player = new MediaPlayer
+            {
+                Volume = volume
+            };
+            activePlayer = player;
+
+            void Cleanup()
+            {
+                player.MediaOpened -= OnOpened;
+                player.MediaEnded -= OnEnded;
+                player.MediaFailed -= OnFailed;
+                player.Close();
+                activePlayer = null;
+            }
+
+            void OnOpened(object? s, EventArgs e)
+            {
+                player.Play();
+            }
+
+            void OnEnded(object? s, EventArgs e)
+            {
+                Cleanup();
+                tcs.TrySetResult(true);
+            }
+
+            void OnFailed(object? s, ExceptionEventArgs e)
+            {
+                Cleanup();
+                tcs.TrySetResult(false);
+            }
+
+            player.MediaOpened += OnOpened;
+            player.MediaEnded += OnEnded;
+            player.MediaFailed += OnFailed;
+            player.Open(new Uri(path, UriKind.Absolute));
+        });
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            await tcs.Task.WaitAsync(timeoutCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            await dispatcher.InvokeAsync(() =>
+            {
+                activePlayer?.Close();
+                activePlayer = null;
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _queue.Writer.TryComplete();
+        try { _workerTask.Wait(500); } catch { }
+        _cts.Dispose();
+    }
+}
