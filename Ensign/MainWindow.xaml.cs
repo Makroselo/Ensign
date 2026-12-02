@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     private bool _isImportMode;
     private string? _editingEventKey;
     private bool _isExiting;
+    private bool _cleanedUp;
     private bool _farewellPlayed;
     private bool _dlcLoadedOnce;
     private int _heightAnimationVersion;
@@ -67,11 +68,7 @@ public partial class MainWindow : Window
         _tray = new TrayService();
 
         _tray.ShowRequested += () => Dispatcher.InvokeAsync(ShowFromTray);
-        _tray.ExitRequested += () => Dispatcher.InvokeAsync(() =>
-        {
-            _isExiting = true;
-            Close();
-        });
+        _tray.ExitRequested += () => Dispatcher.InvokeAsync(ExitApplication);
 
         _monitor.NetworkStatusChanged += OnNetworkStatusChanged;
         _monitor.PowerStatusChanged += OnPowerStatusChanged;
@@ -189,6 +186,19 @@ public partial class MainWindow : Window
     public void BeginUpdateShutdown()
     {
         _isExiting = true;
+        CleanupResources();
+        Application.Current.Shutdown();
+    }
+
+    public void ExitApplication()
+    {
+        if (_isExiting)
+            return;
+
+        _isExiting = true;
+        HideToTray();
+        CleanupResources();
+        Close();
         Application.Current.Shutdown();
     }
 
@@ -222,12 +232,20 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closed(object? sender, EventArgs e)
     {
+        CleanupResources();
+        Application.Current.Shutdown();
+    }
+
+    private void CleanupResources()
+    {
+        if (_cleanedUp)
+            return;
+
+        _cleanedUp = true;
         SystemEvents.SessionEnding -= OnSessionEnding;
-        PlayFarewellOnce();
         _tray.Dispose();
         _monitor.Dispose();
         _audio.Dispose();
-        Application.Current.Shutdown();
     }
 
     private void PlayFarewellOnce()
@@ -962,6 +980,16 @@ public partial class MainWindow : Window
 
                             if (ViewVoices.Visibility == Visibility.Visible)
                             {
+                                if (_draftShowAllPackSounds || ChkAllPackSounds.IsChecked == true)
+                                {
+                                    _isInitializing = true;
+                                    _draftShowAllPackSounds = false;
+                                    ChkAllPackSounds.IsChecked = false;
+                                    _isInitializing = false;
+                                    BuildVoiceRows();
+                                    await System.Threading.Tasks.Task.Delay(180);
+                                }
+
                                 var previousVoices = new Dictionary<string, string>(_draftEventVoices, StringComparer.OrdinalIgnoreCase);
                                 _draftActivePackId = pack.Id;
                                 var presets = _dlc.GetPresets();
@@ -1057,6 +1085,12 @@ public partial class MainWindow : Window
         }
 
         var changedKeys = GetChangedVoiceKeys(previousVoices, _draftEventVoices);
+        if (changedKeys.Count == 0)
+        {
+            changedKeys = GetVisibleVoiceDefinitions()
+                .Select(d => d.Key)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
         UpdateVoiceActionButtons();
         BuildVoiceRows(changedKeys);
     }
@@ -1120,29 +1154,46 @@ public partial class MainWindow : Window
         target.RenderTransform = group;
         target.Opacity = 0.0;
 
-        var delay = TimeSpan.FromMilliseconds(staggerIndex * 28);
-        var duration = TimeSpan.FromMilliseconds(240);
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        void StartAnimation()
+        {
+            var delay = TimeSpan.FromMilliseconds(staggerIndex * 28);
+            var duration = TimeSpan.FromMilliseconds(240);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-        var slideAnim = new DoubleAnimation(16, 0, duration)
-        {
-            BeginTime = delay,
-            EasingFunction = ease
-        };
-        var scaleAnim = new DoubleAnimation(0.82, 1.0, duration)
-        {
-            BeginTime = delay,
-            EasingFunction = ease
-        };
-        var fadeAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180))
-        {
-            BeginTime = delay,
-            EasingFunction = ease
-        };
+            var slideAnim = new DoubleAnimation(16, 0, duration)
+            {
+                BeginTime = delay,
+                EasingFunction = ease
+            };
+            var scaleAnim = new DoubleAnimation(0.82, 1.0, duration)
+            {
+                BeginTime = delay,
+                EasingFunction = ease
+            };
+            var fadeAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180))
+            {
+                BeginTime = delay,
+                EasingFunction = ease
+            };
 
-        translate.BeginAnimation(TranslateTransform.YProperty, slideAnim);
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
-        target.BeginAnimation(OpacityProperty, fadeAnim);
+            translate.BeginAnimation(TranslateTransform.YProperty, slideAnim);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+            target.BeginAnimation(OpacityProperty, fadeAnim);
+        }
+
+        if (target.IsLoaded)
+        {
+            StartAnimation();
+            return;
+        }
+
+        RoutedEventHandler? onLoaded = null;
+        onLoaded = (_, _) =>
+        {
+            target.Loaded -= onLoaded;
+            StartAnimation();
+        };
+        target.Loaded += onLoaded;
     }
 
     private void BtnAddCustomSound_Click(object sender, RoutedEventArgs e)

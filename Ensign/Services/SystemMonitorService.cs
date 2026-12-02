@@ -13,14 +13,16 @@ namespace Ensign.Services;
 /// </summary>
 public sealed class SystemMonitorService : IDisposable
 {
-    private const int DisconnectDebounceTicks = 3;
+    private const int PollIntervalSeconds = 2;
+    private const int PingTimeoutMs = 800;
+    private const int OfflineVerifyDelayMs = 500;
 
     private readonly AudioService _audio;
     private readonly Func<AppSettings> _getSettings;
     private readonly CancellationTokenSource _cts = new();
+    private readonly SemaphoreSlim _networkCheckLock = new(1, 1);
 
     private bool _isOnline;
-    private int _offlineDebounce = DisconnectDebounceTicks;
 
     private bool _hasBattery;
     private bool _isPluggedIn;
@@ -40,6 +42,7 @@ public sealed class SystemMonitorService : IDisposable
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+        NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
     }
 
     public async Task StartAsync()
@@ -72,7 +75,7 @@ public sealed class SystemMonitorService : IDisposable
 
     private async Task PollLoopAsync(CancellationToken token)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(PollIntervalSeconds));
         try
         {
             while (await timer.WaitForNextTickAsync(token))
@@ -86,12 +89,35 @@ public sealed class SystemMonitorService : IDisposable
         }
     }
 
-    private async void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
+    private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
+    {
+        TriggerImmediateNetworkCheck(delayMs: 50);
+    }
+
+    private void OnNetworkAddressChanged(object? sender, EventArgs e)
+    {
+        TriggerImmediateNetworkCheck(delayMs: 150);
+    }
+
+    private void TriggerImmediateNetworkCheck(int delayMs)
     {
         if (_cts.IsCancellationRequested)
             return;
 
-        await CheckNetworkTransitionAsync();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delayMs, _cts.Token);
+                await CheckNetworkTransitionAsync();
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch
+            {
+            }
+        });
     }
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
@@ -116,30 +142,39 @@ public sealed class SystemMonitorService : IDisposable
 
     private async Task CheckNetworkTransitionAsync()
     {
-        var settings = _getSettings();
-        bool currentOnline = await CheckInternetAsync();
-
-        if (currentOnline == _isOnline)
+        try
         {
-            _offlineDebounce = DisconnectDebounceTicks;
+            await _networkCheckLock.WaitAsync(_cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
             return;
         }
 
-        if (currentOnline)
+        try
         {
-            _isOnline = true;
-            _offlineDebounce = DisconnectDebounceTicks;
-            NetworkStatusChanged?.Invoke(true);
+            var settings = _getSettings();
+            bool currentOnline = await CheckInternetAsync();
 
-            if (settings.InternetMonitorEnabled)
-                _audio.EnqueueEventSound(settings, SystemEventsKeys.NetworkRestored);
-        }
-        else
-        {
-            if (_offlineDebounce > 0)
-            {
-                _offlineDebounce--;
+            if (currentOnline == _isOnline)
                 return;
+
+            if (currentOnline)
+            {
+                _isOnline = true;
+                NetworkStatusChanged?.Invoke(true);
+
+                if (settings.InternetMonitorEnabled)
+                    _audio.EnqueueEventSound(settings, SystemEventsKeys.NetworkRestored);
+                return;
+            }
+
+            // If OS reports no active network adapter at all, confirm immediately without extra ping delay.
+            if (NetworkInterface.GetIsNetworkAvailable())
+            {
+                await Task.Delay(OfflineVerifyDelayMs, _cts.Token);
+                if (await CheckInternetAsync())
+                    return;
             }
 
             _isOnline = false;
@@ -147,6 +182,13 @@ public sealed class SystemMonitorService : IDisposable
 
             if (settings.InternetMonitorEnabled)
                 _audio.EnqueueEventSound(settings, SystemEventsKeys.NetworkLost);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            _networkCheckLock.Release();
         }
     }
 
@@ -214,10 +256,23 @@ public sealed class SystemMonitorService : IDisposable
         if (!NetworkInterface.GetIsNetworkAvailable())
             return false;
 
+        var p1 = PingHostAsync("1.1.1.1", PingTimeoutMs);
+        var p2 = PingHostAsync("8.8.8.8", PingTimeoutMs);
+
+        var first = await Task.WhenAny(p1, p2);
+        if (await first)
+            return true;
+
+        var second = first == p1 ? p2 : p1;
+        return await second;
+    }
+
+    private static async Task<bool> PingHostAsync(string host, int timeoutMs)
+    {
         try
         {
             using var ping = new Ping();
-            var reply = await ping.SendPingAsync("1.1.1.1", 1200);
+            var reply = await ping.SendPingAsync(host, timeoutMs);
             return reply.Status == IPStatus.Success;
         }
         catch
@@ -231,10 +286,12 @@ public sealed class SystemMonitorService : IDisposable
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+        NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
 
         _cts.Cancel();
         try { _pollTask?.Wait(500); } catch { }
         _cts.Dispose();
+        _networkCheckLock.Dispose();
     }
 
     [DllImport("kernel32.dll")]

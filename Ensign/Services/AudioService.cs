@@ -44,6 +44,33 @@ public sealed class AudioService : IDisposable
         }
     }
 
+    public async Task PlayEventAsync(AppSettings settings, string eventKey, TimeSpan? maxDuration = null)
+    {
+        var path = ResolveAudioPath(settings, eventKey);
+        if (path is null)
+            return;
+
+        try
+        {
+            if (path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+            {
+                await Task.Run(() =>
+                {
+                    using var player = new SoundPlayer(path);
+                    player.PlaySync();
+                });
+                return;
+            }
+
+            using var cts = new CancellationTokenSource(maxDuration ?? TimeSpan.FromSeconds(10));
+            await PlayViaMediaPlayerAsync(path, Math.Clamp(settings.Volume, 0.0, 1.0), cts.Token);
+        }
+        catch
+        {
+            // Ignore audio device errors during shutdown.
+        }
+    }
+
     public void PlayBlocking(AppSettings settings, string eventKey)
     {
         var path = ResolveAudioPath(settings, eventKey);
@@ -59,9 +86,19 @@ public sealed class AudioService : IDisposable
                 return;
             }
 
-            PlayViaMediaPlayerAsync(path, Math.Clamp(settings.Volume, 0.0, 1.0), CancellationToken.None)
-                .GetAwaiter()
-                .GetResult();
+            var dispatcher = Application.Current?.Dispatcher;
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            var playTask = PlayViaMediaPlayerAsync(path, Math.Clamp(settings.Volume, 0.0, 1.0), cts.Token);
+
+            if (dispatcher is not null && dispatcher.CheckAccess())
+            {
+                var frame = new System.Windows.Threading.DispatcherFrame();
+                playTask.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+                return;
+            }
+
+            playTask.GetAwaiter().GetResult();
         }
         catch
         {

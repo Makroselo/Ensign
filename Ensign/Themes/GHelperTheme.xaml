@@ -52,7 +52,7 @@
                         <Border x:Name="ActiveGlow"
                                 CornerRadius="{TemplateBinding BorderRadius}"
                                 Visibility="Collapsed"
-                                Opacity="0.16"
+                                Opacity="0.07"
                                 IsHitTestVisible="False">
                             <Border.Background>
                                 <SolidColorBrush Color="{Binding AccentColor, RelativeSource={RelativeSource TemplatedParent}}" />
@@ -60,7 +60,7 @@
                             <Border.OpacityMask>
                                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                     <GradientStop Color="#FFFFFFFF" Offset="0" />
-                                    <GradientStop Color="#00FFFFFF" Offset="0.28" />
+                                    <GradientStop Color="#00FFFFFF" Offset="0.22" />
                                     <GradientStop Color="#00FFFFFF" Offset="1" />
                                 </LinearGradientBrush>
                             </Border.OpacityMask>
@@ -69,7 +69,8 @@
                         <!-- Active Colored Border -->
                         <Border x:Name="ActiveBorder"
                                 CornerRadius="{TemplateBinding BorderRadius}"
-                                BorderThickness="2"
+                                BorderThickness="1.5"
+                                Opacity="0.88"
                                 Visibility="Collapsed"
                                 IsHitTestVisible="False">
                             <Border.BorderBrush>
