@@ -76,14 +76,8 @@ jobs:
           - **Ensign-Standalone.exe** *(Tek Başına Çalışan)*: .NET 10 kurulumu gerektirmez, doğrudan çalışır.
           "@
 
-          $exists = $true
-          try {
-            gh release view $tag | Out-Null
-          } catch {
-            $exists = $false
-          }
-
-          if (-not $exists) {
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
             gh release create $tag --title "Ensign $tag" --notes $notes
           }
 
