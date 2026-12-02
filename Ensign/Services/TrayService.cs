@@ -1,5 +1,7 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Application = System.Windows.Application;
 
@@ -10,6 +12,10 @@ namespace Ensign.Services;
 /// </summary>
 public sealed class TrayService : IDisposable
 {
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwcpRound = 2;
+
     private readonly NotifyIcon _notifyIcon;
 
     public event Action? ShowRequested;
@@ -20,13 +26,24 @@ public sealed class TrayService : IDisposable
         var menu = new ContextMenuStrip
         {
             Renderer = new DarkMenuRenderer(),
-            ShowImageMargin = false
+            ShowImageMargin = false,
+            Font = new Font("Segoe UI", 9.5f),
+            Padding = new Padding(4)
         };
+        menu.HandleCreated += (_, _) => ApplyMenuWindowStyle(menu);
 
-        var showItem = new ToolStripMenuItem("Göster") { ForeColor = Color.WhiteSmoke };
+        var showItem = new ToolStripMenuItem("Göster")
+        {
+            ForeColor = Color.FromArgb(243, 244, 246),
+            Padding = new Padding(10, 5, 18, 5)
+        };
         showItem.Click += (_, _) => ShowRequested?.Invoke();
 
-        var exitItem = new ToolStripMenuItem("Çıkış") { ForeColor = Color.WhiteSmoke };
+        var exitItem = new ToolStripMenuItem("Çıkış")
+        {
+            ForeColor = Color.FromArgb(243, 244, 246),
+            Padding = new Padding(10, 5, 18, 5)
+        };
         exitItem.Click += (_, _) => ExitRequested?.Invoke();
 
         menu.Items.Add(showItem);
@@ -65,6 +82,26 @@ public sealed class TrayService : IDisposable
         return SystemIcons.Application;
     }
 
+    private static void ApplyMenuWindowStyle(ContextMenuStrip menu)
+    {
+        if (!menu.IsHandleCreated)
+            return;
+
+        try
+        {
+            int darkMode = 1;
+            _ = DwmSetWindowAttribute(menu.Handle, DwmwaUseImmersiveDarkMode, ref darkMode, sizeof(int));
+            int cornerPref = DwmwcpRound;
+            _ = DwmSetWindowAttribute(menu.Handle, DwmwaWindowCornerPreference, ref cornerPref, sizeof(int));
+        }
+        catch
+        {
+        }
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
     public void Dispose()
     {
         _notifyIcon.Visible = false;
@@ -73,19 +110,68 @@ public sealed class TrayService : IDisposable
 
     private sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
     {
-        public DarkMenuRenderer() : base(new DarkColorTable()) { }
+        private static readonly Color HoverFill = Color.FromArgb(52, 52, 52);
+        private static readonly Color BorderColor = Color.FromArgb(58, 58, 58);
+        private static readonly Color SeparatorColor = Color.FromArgb(50, 50, 50);
+
+        public DarkMenuRenderer() : base(new DarkColorTable())
+        {
+            RoundedEdges = true;
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            var rect = new Rectangle(2, 1, e.Item.Width - 4, e.Item.Height - 2);
+            if (!e.Item.Selected)
+                return;
+
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var path = CreateRoundedRect(rect, 4);
+            using var brush = new SolidBrush(HoverFill);
+            e.Graphics.FillPath(brush, path);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using var pen = new Pen(SeparatorColor);
+            e.Graphics.DrawLine(pen, 8, y, e.Item.Width - 8, y);
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            var rect = new Rectangle(0, 0, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
+            using var pen = new Pen(BorderColor);
+            e.Graphics.DrawRectangle(pen, rect);
+        }
+
+        private static GraphicsPath CreateRoundedRect(Rectangle bounds, int radius)
+        {
+            int d = radius * 2;
+            var path = new GraphicsPath();
+            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
     }
 
     private sealed class DarkColorTable : ProfessionalColorTable
     {
-        private static readonly Color Bg = Color.FromArgb(32, 32, 32);
+        private static readonly Color Bg = Color.FromArgb(31, 31, 31);
         private static readonly Color Hover = Color.FromArgb(52, 52, 52);
-        private static readonly Color Border = Color.FromArgb(65, 65, 65);
+        private static readonly Color Border = Color.FromArgb(58, 58, 58);
 
         public override Color ToolStripDropDownBackground => Bg;
         public override Color MenuBorder => Border;
         public override Color MenuItemBorder => Hover;
         public override Color MenuItemSelected => Hover;
+        public override Color MenuItemSelectedGradientBegin => Hover;
+        public override Color MenuItemSelectedGradientEnd => Hover;
+        public override Color MenuItemPressedGradientBegin => Hover;
+        public override Color MenuItemPressedGradientEnd => Hover;
         public override Color SeparatorDark => Border;
         public override Color SeparatorLight => Border;
     }
