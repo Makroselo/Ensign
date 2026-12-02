@@ -1079,9 +1079,20 @@ public partial class MainWindow : Window
         {
             _draftEventVoices = new Dictionary<string, string>(_draftCustomVoices, StringComparer.OrdinalIgnoreCase);
         }
-        else if (preset.DefaultMappings is not null)
+        else
         {
-            _draftEventVoices = new Dictionary<string, string>(preset.DefaultMappings, StringComparer.OrdinalIgnoreCase);
+            if (_draftShowAllPackSounds || ChkAllPackSounds.IsChecked == true)
+            {
+                _isInitializing = true;
+                _draftShowAllPackSounds = false;
+                ChkAllPackSounds.IsChecked = false;
+                _isInitializing = false;
+            }
+
+            if (preset.DefaultMappings is not null)
+            {
+                _draftEventVoices = new Dictionary<string, string>(preset.DefaultMappings, StringComparer.OrdinalIgnoreCase);
+            }
         }
 
         var changedKeys = GetChangedVoiceKeys(previousVoices, _draftEventVoices);
