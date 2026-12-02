@@ -213,7 +213,7 @@ public sealed class DlcService
         ]
     };
 
-    public sealed record AudioOption(string Value, string DisplayName)
+    public sealed record AudioOption(string Value, string DisplayName, string DropdownDisplayName)
     {
         public override string ToString() => DisplayName;
     }
@@ -280,10 +280,13 @@ public sealed class DlcService
             }
         }
 
-        var list = new List<AudioOption>(results.Count + 1) { new("-", "-") };
+        var list = new List<AudioOption>(results.Count + 1) { new("-", "-", "-") };
         foreach (var value in results)
         {
-            list.Add(new AudioOption(value, FormatAudioDisplayName(value, settings.ShowAllPackSounds)));
+            list.Add(new AudioOption(
+                value,
+                FormatAudioDisplayName(value, showAllPackSounds: false),
+                FormatAudioDisplayName(value, settings.ShowAllPackSounds)));
         }
         return list;
     }

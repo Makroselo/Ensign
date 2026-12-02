@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Media;
 using System.Threading;
 using System.Threading.Channels;
@@ -10,20 +12,50 @@ using Ensign.Models;
 
 namespace Ensign.Services;
 
+public enum AudioPreviewState
+{
+    Idle,
+    Queued,
+    Playing
+}
+
 /// <summary>
 /// Non-blocking sequential audio playback queue supporting .wav, .mp3, .m4a, and .wma files.
 /// </summary>
 public sealed class AudioService : IDisposable
 {
     private readonly StorageService _storage;
-    private readonly Channel<(string Path, double Volume)> _queue = Channel.CreateUnbounded<(string, double)>();
+    private readonly Channel<(string Path, double Volume, string? PreviewKey)> _queue =
+        Channel.CreateUnbounded<(string, double, string?)>();
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _workerTask;
+    private readonly object _stateLock = new();
+    private readonly List<string> _queuedPreviewKeys = new();
+    private readonly HashSet<string> _cancelledPreviewKeys = new(StringComparer.OrdinalIgnoreCase);
+
+    private string? _currentPreviewKey;
+    private CancellationTokenSource? _currentItemCts;
+
+    public event Action? PreviewStateChanged;
 
     public AudioService(StorageService storage)
     {
         _storage = storage;
         _workerTask = Task.Run(ProcessQueueAsync);
+    }
+
+    public AudioPreviewState GetPreviewState(string previewKey)
+    {
+        lock (_stateLock)
+        {
+            if (string.Equals(_currentPreviewKey, previewKey, StringComparison.OrdinalIgnoreCase))
+                return AudioPreviewState.Playing;
+
+            if (_queuedPreviewKeys.Any(k => string.Equals(k, previewKey, StringComparison.OrdinalIgnoreCase)))
+                return AudioPreviewState.Queued;
+
+            return AudioPreviewState.Idle;
+        }
     }
 
     public bool EnqueueEventSound(AppSettings settings, string eventKey)
@@ -32,15 +64,61 @@ public sealed class AudioService : IDisposable
         if (path is null)
             return false;
 
-        _queue.Writer.TryWrite((path, Math.Clamp(settings.Volume, 0.0, 1.0)));
+        _queue.Writer.TryWrite((path, Math.Clamp(settings.Volume, 0.0, 1.0), null));
         return true;
+    }
+
+    public bool EnqueuePreviewSound(AppSettings settings, string previewKey)
+    {
+        var path = ResolveAudioPath(settings, previewKey);
+        if (path is null)
+            return false;
+
+        lock (_stateLock)
+        {
+            if (string.Equals(_currentPreviewKey, previewKey, StringComparison.OrdinalIgnoreCase) ||
+                _queuedPreviewKeys.Any(k => string.Equals(k, previewKey, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
+            _cancelledPreviewKeys.Remove(previewKey);
+            _queuedPreviewKeys.Add(previewKey);
+        }
+
+        PreviewStateChanged?.Invoke();
+        _queue.Writer.TryWrite((path, Math.Clamp(settings.Volume, 0.0, 1.0), previewKey));
+        return true;
+    }
+
+    public void StopPreview(string previewKey)
+    {
+        CancellationTokenSource? ctsToCancel = null;
+        bool changed = false;
+
+        lock (_stateLock)
+        {
+            if (string.Equals(_currentPreviewKey, previewKey, StringComparison.OrdinalIgnoreCase))
+            {
+                ctsToCancel = _currentItemCts;
+            }
+            else if (_queuedPreviewKeys.RemoveAll(k => string.Equals(k, previewKey, StringComparison.OrdinalIgnoreCase)) > 0)
+            {
+                _cancelledPreviewKeys.Add(previewKey);
+                changed = true;
+            }
+        }
+
+        ctsToCancel?.Cancel();
+        if (changed)
+            PreviewStateChanged?.Invoke();
     }
 
     public void EnqueueFile(string filePath, double volume = 1.0)
     {
         if (File.Exists(filePath))
         {
-            _queue.Writer.TryWrite((filePath, Math.Clamp(volume, 0.0, 1.0)));
+            _queue.Writer.TryWrite((filePath, Math.Clamp(volume, 0.0, 1.0), null));
         }
     }
 
@@ -112,7 +190,7 @@ public sealed class AudioService : IDisposable
         if (path is null)
             return false;
 
-        _queue.Writer.TryWrite((path, Math.Clamp(settings.Volume, 0.0, 1.0)));
+        _queue.Writer.TryWrite((path, Math.Clamp(settings.Volume, 0.0, 1.0), null));
         return true;
     }
 
@@ -167,23 +245,59 @@ public sealed class AudioService : IDisposable
     {
         try
         {
-            await foreach (var (path, volume) in _queue.Reader.ReadAllAsync(_cts.Token))
+            await foreach (var (path, volume, previewKey) in _queue.Reader.ReadAllAsync(_cts.Token))
             {
+                CancellationTokenSource? itemCts = null;
+                if (previewKey is not null)
+                {
+                    lock (_stateLock)
+                    {
+                        if (_cancelledPreviewKeys.Remove(previewKey))
+                            continue;
+
+                        _queuedPreviewKeys.RemoveAll(k => string.Equals(k, previewKey, StringComparison.OrdinalIgnoreCase));
+                        _currentPreviewKey = previewKey;
+                        _currentItemCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+                        itemCts = _currentItemCts;
+                    }
+
+                    PreviewStateChanged?.Invoke();
+                }
+
+                var itemCt = itemCts?.Token ?? _cts.Token;
                 try
                 {
                     if (path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
                     {
                         using var player = new SoundPlayer(path);
-                        player.PlaySync();
+                        using var reg = itemCt.Register(() =>
+                        {
+                            try { player.Stop(); } catch { }
+                        });
+                        await Task.Run(() => player.PlaySync(), CancellationToken.None);
                     }
                     else
                     {
-                        await PlayViaMediaPlayerAsync(path, volume, _cts.Token);
+                        await PlayViaMediaPlayerAsync(path, volume, itemCt);
                     }
                 }
                 catch
                 {
                     // Ignore corrupted or unsupported audio files.
+                }
+                finally
+                {
+                    if (previewKey is not null)
+                    {
+                        lock (_stateLock)
+                        {
+                            _currentPreviewKey = null;
+                            _currentItemCts?.Dispose();
+                            _currentItemCts = null;
+                        }
+
+                        PreviewStateChanged?.Invoke();
+                    }
                 }
             }
         }
@@ -251,6 +365,7 @@ public sealed class AudioService : IDisposable
         {
             await dispatcher.InvokeAsync(() =>
             {
+                activePlayer?.Stop();
                 activePlayer?.Close();
                 activePlayer = null;
             });

@@ -9,9 +9,14 @@
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource WindowBgBrush}"
         Foreground="{StaticResource TextPrimaryBrush}"
-        FontFamily="Segoe UI">
+        FontFamily="Segoe UI"
+        AllowDrop="True"
+        PreviewDragEnter="Window_PreviewDragEnter"
+        PreviewDragOver="Window_PreviewDragOver"
+        PreviewDragLeave="Window_PreviewDragLeave"
+        PreviewDrop="Window_PreviewDrop">
 
-    <StackPanel x:Name="RootPanel" Margin="14,8,14,14">
+    <StackPanel x:Name="RootPanel" Margin="14,8,14,14" VerticalAlignment="Top">
 
         <!-- Top Navigation Tabs -->
         <UniformGrid Columns="3" Margin="0,0,0,12">

@@ -6,9 +6,9 @@ Subnautica temalı, sistem olaylarını (açılış, internet bağlantısı, ekr
 
 ## Özellikler
 
-- **Sistem ve Ağ İzleme:** Açılışta internet kontrolü, ağ kopma/gelme bildirimleri, kilit/uyku ve veda sesleri.
-- **Güç ve Batarya Bildirimleri:** Şarj kablosu takma/çıkarma, erken fişten çekme ve ayarlanabilir düşük pil eşiği (`%10 – %95`) uyarıları.
-- **DLC Ses Paketleri:** Uygulama boyutunu küçük tutmak için ses paketleri harici olarak [Ensign-Packs](https://github.com/Makroselo/Ensign-Packs) deposundan indirilir. İlk açılışta varsayılan **Cyclops** paketi otomatik kurulur.
+- **Sistem ve Ağ İzleme:** Açılışta internet kontrolü, ağ olayları + hızlı paralel ping ile anlık bağlantı kopma/gelme algılama, ekran kilidi (`Win+L` ve otomatik kilitlenme) ve bilgisayar/oturum kapanışında veda sesleri.
+- **Güç ve Batarya Bildirimleri:** Şarj kablosu takma/çıkarma, erken fişten çekme ve ayarlanabilir düşük pil eşiği (`%10 – %95`) uyarıları. *(Bataryası bulunmayan masaüstü bilgisayarlarda pil ayarları otomatik gizlenir.)*
+- **DLC Ses Paketleri ve Hazır Taslaklar:** Uygulama boyutunu küçük tutmak için ses paketleri harici olarak [Ensign-Packs](https://github.com/Makroselo/Ensign-Packs) deposundan indirilir. İlk açılışta varsayılan **Cyclops** paketi otomatik kurulur. Hazır taslak veya DLC paketi seçildiğinde değişiklikler önizlenir ve **Kaydet** ile uygulanır.
 - **Özel Ses Ekleme (Sürükle & Bırak):** `.mp3`, `.wav`, `.m4a` ve `.wma` dosyalarını doğrudan ilgili olay kutusuna sürükleyip bırakabilir veya tıklayarak seçebilirsiniz.
 - **Sistem Tepsisinde Sessiz Çalışma:** Başlangıçta sağ altta sistem tepsisinde açılır; kapatıldığında veya küçültüldüğünde tepsiye gizlenir.
 - **Tek Örnek & Otomatik Güncelleme:** Uygulama aynı anda birden fazla kez açılmaz (açık pencereyi öne getirir) ve GitHub Releases üzerinden yeni sürümleri otomatik denetler.
