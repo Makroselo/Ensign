@@ -269,7 +269,7 @@ public sealed class DlcService
             }
 
             // 3. User-added custom sounds specifically for this event
-            var customEventDir = Path.Combine(_storage.GetPackAudioDirectory(PresetIds.Custom), eventKey);
+            var customEventDir = Path.Combine(_storage.GetPackAudioPath(PresetIds.Custom), eventKey);
             if (Directory.Exists(customEventDir))
             {
                 foreach (var file in Directory.EnumerateFiles(customEventDir, "*.*", SearchOption.TopDirectoryOnly)

@@ -204,8 +204,7 @@ public sealed class AudioService : IDisposable
 
     private string? ResolveFilePath(AppSettings settings, string fileName)
     {
-
-        var packDir = _storage.GetPackAudioDirectory(settings.ActivePackId);
+        var packDir = _storage.GetPackAudioPath(settings.ActivePackId);
         var packFile = Path.Combine(packDir, fileName);
         if (File.Exists(packFile))
             return packFile;

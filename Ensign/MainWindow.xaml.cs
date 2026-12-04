@@ -38,6 +38,16 @@ public partial class MainWindow : Window
         new(SystemEventsKeys.PowerUnpluggedEarly, "Erken fişten çekme", "Laptop Batarya")
     ];
 
+    private static readonly SolidColorBrush OnlineBrush = CreateFrozenBrush(16, 185, 129);
+    private static readonly SolidColorBrush OfflineBrush = CreateFrozenBrush(220, 53, 69);
+
+    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
     private readonly StorageService _storage = new();
     private readonly AudioService _audio;
     private readonly SystemMonitorService _monitor;
@@ -139,9 +149,7 @@ public partial class MainWindow : Window
         Dispatcher.InvokeAsync(() =>
         {
             TxtNetworkStatus.Text = isOnline ? "Ağ: Çevrimiçi" : "Ağ: Çevrimdışı";
-            TxtNetworkStatus.Foreground = isOnline
-                ? new SolidColorBrush(Color.FromRgb(16, 185, 129))
-                : new SolidColorBrush(Color.FromRgb(220, 53, 69));
+            TxtNetworkStatus.Foreground = isOnline ? OnlineBrush : OfflineBrush;
         });
     }
 
@@ -567,12 +575,17 @@ public partial class MainWindow : Window
         PanelVoiceRows.Children.Clear();
         _voiceTestButtons.Clear();
         var draftSettings = CreateVoiceDraftSettings();
+        var allPackOptions = _draftShowAllPackSounds
+            ? _dlc.GetAvailableAudioOptionsForEvent(draftSettings, SystemEventsKeys.StartupOnline)
+            : null;
+        var textPrimaryBrush = (Brush)FindResource("TextPrimaryBrush");
+        var textSecondaryBrush = (Brush)FindResource("TextSecondaryBrush");
         int rollIndex = 0;
 
         string? currentGroup = null;
         foreach (var def in GetVisibleVoiceDefinitions())
         {
-            var options = _dlc.GetAvailableAudioOptionsForEvent(draftSettings, def.Key);
+            var options = allPackOptions ?? _dlc.GetAvailableAudioOptionsForEvent(draftSettings, def.Key);
             if (def.Group != currentGroup)
             {
                 currentGroup = def.Group;
@@ -581,7 +594,7 @@ public partial class MainWindow : Window
                     Text = currentGroup,
                     FontSize = 12.5,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = (Brush)FindResource("TextPrimaryBrush"),
+                    Foreground = textPrimaryBrush,
                     Margin = new Thickness(0, PanelVoiceRows.Children.Count == 0 ? 0 : 10, 0, 6)
                 });
             }
@@ -596,7 +609,7 @@ public partial class MainWindow : Window
             {
                 Text = def.Label,
                 FontSize = 12,
-                Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                Foreground = textSecondaryBrush,
                 VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(label, 0);

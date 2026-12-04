@@ -28,6 +28,7 @@ public sealed class SystemMonitorService : IDisposable
     private bool _isPluggedIn;
     private bool _isBatteryEnough = true;
     private int _batteryPercent = 100;
+    private string? _lastPowerLabel;
 
     private Task? _pollTask;
 
@@ -248,7 +249,11 @@ public sealed class SystemMonitorService : IDisposable
                 ? $"Güç: AC Bağlı • %{_batteryPercent}"
                 : $"Güç: Pil • %{_batteryPercent}";
 
-        PowerStatusChanged?.Invoke(label);
+        if (!string.Equals(label, _lastPowerLabel, StringComparison.Ordinal))
+        {
+            _lastPowerLabel = label;
+            PowerStatusChanged?.Invoke(label);
+        }
     }
 
     private static async Task<bool> CheckInternetAsync()

@@ -73,7 +73,10 @@ public sealed class TrayService : IDisposable
         {
             var streamInfo = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/cyclops.ico"));
             if (streamInfo is not null)
-                return new Icon(streamInfo.Stream);
+            {
+                using var stream = streamInfo.Stream;
+                return new Icon(stream);
+            }
         }
         catch
         {

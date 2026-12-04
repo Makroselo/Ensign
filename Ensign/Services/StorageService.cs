@@ -17,6 +17,9 @@ public sealed class StorageService
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
+    private readonly object _packsCacheLock = new();
+    private List<InstalledPackInfo>? _cachedInstalledPacks;
+
     public string RootPath { get; }
     public string AudioRootPath { get; }
     public string SettingsFilePath { get; }
@@ -94,30 +97,56 @@ public sealed class StorageService
 
     public List<InstalledPackInfo> LoadInstalledPacks()
     {
-        if (!File.Exists(PacksFilePath))
-            return [];
-
-        try
+        lock (_packsCacheLock)
         {
-            var json = File.ReadAllText(PacksFilePath);
-            return JsonSerializer.Deserialize<List<InstalledPackInfo>>(json, JsonOptions) ?? [];
+            if (_cachedInstalledPacks is not null)
+                return [.. _cachedInstalledPacks];
         }
-        catch
+
+        List<InstalledPackInfo> loaded;
+        if (!File.Exists(PacksFilePath))
         {
-            return [];
+            loaded = [];
+        }
+        else
+        {
+            try
+            {
+                var json = File.ReadAllText(PacksFilePath);
+                loaded = JsonSerializer.Deserialize<List<InstalledPackInfo>>(json, JsonOptions) ?? [];
+            }
+            catch
+            {
+                loaded = [];
+            }
+        }
+
+        lock (_packsCacheLock)
+        {
+            _cachedInstalledPacks = loaded;
+            return [.. loaded];
         }
     }
 
     public void SaveInstalledPacks(IEnumerable<InstalledPackInfo> packs)
     {
+        var list = packs as List<InstalledPackInfo> ?? [.. packs];
         Directory.CreateDirectory(RootPath);
-        var json = JsonSerializer.Serialize(packs, JsonOptions);
+        var json = JsonSerializer.Serialize(list, JsonOptions);
         File.WriteAllText(PacksFilePath, json);
+
+        lock (_packsCacheLock)
+        {
+            _cachedInstalledPacks = [.. list];
+        }
     }
+
+    public string GetPackAudioPath(string packId) =>
+        Path.Combine(AudioRootPath, packId);
 
     public string GetPackAudioDirectory(string packId)
     {
-        var dir = Path.Combine(AudioRootPath, packId);
+        var dir = GetPackAudioPath(packId);
         Directory.CreateDirectory(dir);
         return dir;
     }
