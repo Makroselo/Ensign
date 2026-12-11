@@ -5,9 +5,11 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
@@ -72,7 +74,9 @@ public partial class MainWindow : Window
     private Style? _voiceComboItemStyle;
     private readonly Dictionary<string, RButton> _voiceTestButtons = new(StringComparer.OrdinalIgnoreCase);
     private bool _autoImportFromDrag;
+    private bool _isMoreSettingsExpanded;
     private CancellationTokenSource? _dragLeaveCts;
+    private HwndSource? _shutdownHwndSource;
 
     public MainWindow()
     {
@@ -89,6 +93,7 @@ public partial class MainWindow : Window
         _monitor.NetworkStatusChanged += OnNetworkStatusChanged;
         _monitor.PowerStatusChanged += OnPowerStatusChanged;
         SystemEvents.SessionEnding += OnSessionEnding;
+        InitializeShutdownListener();
 
         LoadAndBindSettings();
         RefreshVoiceTab();
@@ -115,7 +120,10 @@ public partial class MainWindow : Window
 
     public async System.Threading.Tasks.Task InitializeBackgroundAsync()
     {
-        _ = AutoUpdater.CheckForUpdatesAsync(this);
+        if (_settings.AutoUpdateEnabled)
+        {
+            _ = AutoUpdater.CheckForUpdatesAsync(this);
+        }
 
         if (!_dlc.HasPackAudioFiles(PresetIds.Cyclops))
         {
@@ -238,6 +246,68 @@ public partial class MainWindow : Window
         }
     }
 
+    private void InitializeShutdownListener()
+    {
+        const int wsPopup = unchecked((int)0x80000000);
+        const int wsExToolWindow = 0x00000080;
+        const int wsExNoActivate = 0x08000000;
+
+        var parameters = new HwndSourceParameters("EnsignShutdownListener")
+        {
+            Width = 0,
+            Height = 0,
+            WindowStyle = wsPopup,
+            ExtendedWindowStyle = wsExToolWindow | wsExNoActivate,
+            ParentWindow = IntPtr.Zero
+        };
+
+        _shutdownHwndSource = new HwndSource(parameters);
+        _shutdownHwndSource.AddHook(ShutdownWndProc);
+    }
+
+    private IntPtr ShutdownWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int wmQueryEndSession = 0x0011;
+        const int wmEndSession = 0x0016;
+
+        if (msg == wmQueryEndSession)
+        {
+            _isExiting = true;
+            if (!_farewellPlayed && _settings.ShutdownFarewellEnabled)
+            {
+                ShutdownBlockReasonCreate(hwnd, "Veda sesi çalınıyor...");
+                try
+                {
+                    PlayFarewellOnce();
+                }
+                finally
+                {
+                    ShutdownBlockReasonDestroy(hwnd);
+                }
+            }
+
+            handled = true;
+            return new IntPtr(1);
+        }
+
+        if (msg == wmEndSession && wParam != IntPtr.Zero)
+        {
+            _isExiting = true;
+            PlayFarewellOnce();
+            CleanupResources();
+            handled = true;
+            return IntPtr.Zero;
+        }
+
+        return IntPtr.Zero;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool ShutdownBlockReasonCreate(IntPtr hWnd, string pwszReason);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShutdownBlockReasonDestroy(IntPtr hWnd);
+
     private void OnSessionEnding(object sender, SessionEndingEventArgs e)
     {
         _isExiting = true;
@@ -257,6 +327,9 @@ public partial class MainWindow : Window
 
         _cleanedUp = true;
         SystemEvents.SessionEnding -= OnSessionEnding;
+        _shutdownHwndSource?.RemoveHook(ShutdownWndProc);
+        _shutdownHwndSource?.Dispose();
+        _shutdownHwndSource = null;
         _tray.Dispose();
         _monitor.Dispose();
         _audio.Dispose();
@@ -287,6 +360,7 @@ public partial class MainWindow : Window
         SliderBatteryThreshold.Value = Math.Clamp(_settings.BatteryThreshold, 10, 95);
         TxtBatteryThresholdValue.Text = $"{(int)SliderBatteryThreshold.Value}%";
         ChkRunAtStartup.IsChecked = _settings.RunAtStartup;
+        ChkAutoUpdate.IsChecked = _settings.AutoUpdateEnabled;
         StartupService.SyncStartupRegistration(_settings.RunAtStartup);
         ResetVoiceDraftFromSettings();
         ChkAllPackSounds.IsChecked = _draftShowAllPackSounds;
@@ -311,6 +385,7 @@ public partial class MainWindow : Window
         _settings.PowerCableEnabled = BtnPowerCable.Activated;
         _settings.BatteryThreshold = (int)SliderBatteryThreshold.Value;
         _settings.RunAtStartup = ChkRunAtStartup.IsChecked == true;
+        _settings.AutoUpdateEnabled = ChkAutoUpdate.IsChecked == true;
 
         _storage.SaveSettings(_settings);
     }
@@ -519,7 +594,8 @@ public partial class MainWindow : Window
         }
 
         double fromHeight = explicitFromHeight ?? ActualHeight;
-        double chromeHeight = Math.Max(0, ActualHeight - RootPanel.ActualHeight);
+        double verticalMargin = RootPanel.Margin.Top + RootPanel.Margin.Bottom;
+        double chromeHeight = Math.Max(0, ActualHeight - (RootPanel.ActualHeight + verticalMargin));
 
         RootPanel.Measure(new Size(RootPanel.ActualWidth, double.PositiveInfinity));
         double toHeight = Math.Ceiling(RootPanel.DesiredSize.Height + chromeHeight);
@@ -1577,5 +1653,67 @@ public partial class MainWindow : Window
         {
             StartupService.SetRunAtStartup(_settings.RunAtStartup);
         }
+    }
+
+    private void ChkAutoUpdate_Changed(object sender, RoutedEventArgs e)
+    {
+        SaveCurrentSettings();
+    }
+
+    private void BtnMoreSettings_Click(object sender, RoutedEventArgs e)
+    {
+        _isMoreSettingsExpanded = !_isMoreSettingsExpanded;
+
+        var chevronAnim = new DoubleAnimation(_isMoreSettingsExpanded ? 180 : 0, TimeSpan.FromMilliseconds(210))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut }
+        };
+        Timeline.SetDesiredFrameRate(chevronAnim, 120);
+        MoreSettingsChevronRotate.BeginAnimation(RotateTransform.AngleProperty, chevronAnim);
+
+        if (_isMoreSettingsExpanded)
+        {
+            PanelMoreSettings.Visibility = Visibility.Visible;
+            PanelMoreSettings.Measure(new Size(RootPanel.ActualWidth > 0 ? RootPanel.ActualWidth : 462, double.PositiveInfinity));
+            double offset = PanelMoreSettings.DesiredSize.Height > 0 ? PanelMoreSettings.DesiredSize.Height : 28;
+
+            var footerSlide = new DoubleAnimation(-offset, 0, TimeSpan.FromMilliseconds(210))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut }
+            };
+            Timeline.SetDesiredFrameRate(footerSlide, 120);
+            FooterMoreSettingsTranslate.BeginAnimation(TranslateTransform.YProperty, footerSlide);
+
+            var panelSlide = new DoubleAnimation(-8, 0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            };
+            Timeline.SetDesiredFrameRate(panelSlide, 120);
+            PanelMoreSettingsTranslate.BeginAnimation(TranslateTransform.YProperty, panelSlide);
+
+            var fadeAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            };
+            Timeline.SetDesiredFrameRate(fadeAnim, 120);
+            PanelMoreSettings.BeginAnimation(OpacityProperty, fadeAnim);
+        }
+        else
+        {
+            double offset = PanelMoreSettings.ActualHeight > 0
+                ? PanelMoreSettings.ActualHeight + PanelMoreSettings.Margin.Top + PanelMoreSettings.Margin.Bottom
+                : (PanelMoreSettings.DesiredSize.Height > 0 ? PanelMoreSettings.DesiredSize.Height : 28);
+
+            PanelMoreSettings.Visibility = Visibility.Collapsed;
+
+            var footerSlide = new DoubleAnimation(offset, 0, TimeSpan.FromMilliseconds(210))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut }
+            };
+            Timeline.SetDesiredFrameRate(footerSlide, 120);
+            FooterMoreSettingsTranslate.BeginAnimation(TranslateTransform.YProperty, footerSlide);
+        }
+
+        AnimateWindowHeightToContent();
     }
 }

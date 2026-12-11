@@ -165,7 +165,7 @@ public sealed class AudioService : IDisposable
             }
 
             var dispatcher = Application.Current?.Dispatcher;
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             var playTask = PlayViaMediaPlayerAsync(path, Math.Clamp(settings.Volume, 0.0, 1.0), cts.Token);
 
             if (dispatcher is not null && dispatcher.CheckAccess())

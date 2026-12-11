@@ -17,7 +17,8 @@ public sealed class AppSettings
     public bool PowerCableEnabled { get; set; } = true;
     public int BatteryThreshold { get; set; } = 20;
 
-    public bool RunAtStartup { get; set; } = false;
+    public bool RunAtStartup { get; set; } = true;
+    public bool AutoUpdateEnabled { get; set; } = true;
     public bool ShowAllPackSounds { get; set; } = false;
     public double Volume { get; set; } = 1.0;
     public string ActivePackId { get; set; } = PresetIds.Cyclops;

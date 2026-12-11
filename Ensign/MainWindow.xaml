@@ -199,13 +199,80 @@
             </Grid>
             </StackPanel>
 
-            <Grid Margin="0,2,0,0">
-                <CheckBox x:Name="ChkRunAtStartup"
+            <Grid x:Name="PanelMoreSettings"
+                  Visibility="Collapsed"
+                  Margin="0,2,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="PanelMoreSettingsTranslate" Y="0" />
+                </Grid.RenderTransform>
+                <CheckBox Grid.Column="0"
+                          x:Name="ChkRunAtStartup"
                           Content="Windows Başlangıçta Çalıştır"
                           HorizontalAlignment="Left"
                           VerticalAlignment="Center"
                           Checked="ChkRunAtStartup_Changed"
                           Unchecked="ChkRunAtStartup_Changed" />
+                <CheckBox Grid.Column="1"
+                          x:Name="ChkAutoUpdate"
+                          Content="Otomatik Güncelleştir"
+                          HorizontalAlignment="Left"
+                          VerticalAlignment="Center"
+                          Checked="ChkAutoUpdate_Changed"
+                          Unchecked="ChkAutoUpdate_Changed" />
+            </Grid>
+
+            <Grid x:Name="FooterMoreSettings" Margin="0,2,0,0">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="FooterMoreSettingsTranslate" Y="0" />
+                </Grid.RenderTransform>
+                <Button x:Name="BtnMoreSettings"
+                        Width="22"
+                        Height="22"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Cursor="Hand"
+                        FocusVisualStyle="{x:Null}"
+                        ToolTip="Diğer Ayarlar"
+                        Click="BtnMoreSettings_Click">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="RootBorder"
+                                    Background="{StaticResource SurfaceBgBrush}"
+                                    BorderBrush="{StaticResource BorderRestBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="5">
+                                <ContentPresenter HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="RootBorder" Property="Background" Value="{StaticResource SurfaceHoverBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="RootBorder" Property="Background" Value="{StaticResource SurfacePressedBrush}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <Path Data="M 1,1 L 4.5,4.5 L 8,1"
+                          Width="9"
+                          Height="5.5"
+                          Stretch="None"
+                          Stroke="{StaticResource TextPrimaryBrush}"
+                          StrokeThickness="1.5"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round"
+                          RenderTransformOrigin="0.5,0.5">
+                        <Path.RenderTransform>
+                            <RotateTransform x:Name="MoreSettingsChevronRotate" Angle="0" />
+                        </Path.RenderTransform>
+                    </Path>
+                </Button>
                 <TextBlock x:Name="TxtVersion"
                            Text="Sürüm: 0.1.0"
                            FontSize="11"
