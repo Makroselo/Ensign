@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - 'V*'
   workflow_dispatch:
     inputs:
       tag:
@@ -49,7 +50,6 @@ jobs:
         run: |
           dotnet publish Ensign/Ensign.csproj -c Release -r win-x64 --self-contained false `
             -p:PublishSingleFile=true `
-            -p:EnableCompressionInSingleFile=true `
             -p:Version=${{ steps.meta.outputs.VERSION }} `
             -o publish/dependent
 
@@ -71,11 +71,11 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ steps.meta.outputs.TAG }}"
-          $notes = @"
-          ### İndirme Seçenekleri
-          - **Ensign.exe** *(Hafif Sürüm)*: Bilgisayarınızda [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) kuruluysa bunu indirin.
-          - **Ensign-Standalone.exe** *(Tek Başına Çalışan)*: .NET 10 kurulumu gerektirmez, doğrudan çalışır.
-          "@
+          $notes = @(
+            "### İndirme Seçenekleri"
+            "- **Ensign.exe** *(Hafif Sürüm)*: Bilgisayarınızda [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) kuruluysa bunu indirin."
+            "- **Ensign-Standalone.exe** *(Tek Başına Çalışan)*: .NET 10 kurulumu gerektirmez, doğrudan çalışır."
+          ) -join "`n"
 
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) {
