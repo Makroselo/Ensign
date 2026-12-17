@@ -491,6 +491,13 @@ public partial class MainWindow : Window
         if (sender is not RButton clicked)
             return;
 
+        if (clicked == TabSettings)
+            TabSettings.RotateIconOnce();
+        else if (clicked == TabVoices)
+            TabVoices.AnimateVolumeWave();
+        else if (clicked == TabDlc)
+            TabDlc.AnimateDownloadBounce();
+
         await SwitchToTabAsync(clicked);
     }
 
@@ -712,8 +719,11 @@ public partial class MainWindow : Window
                     FontSize = 11.5,
                     AccentColor = Color.FromRgb(220, 53, 69),
                     Activated = true,
+                    HoldToConfirm = true,
+                    HoldDurationMs = 650,
+                    FillOpacity = 0.50,
                     IsEnabled = _dlc.IsCustomSound(selected.Value),
-                    ToolTip = "Yalnızca kendi eklediğiniz (custom) sesler silinebilir"
+                    ToolTip = "Silmek için basılı tutun (yalnızca kendi eklediğiniz custom sesler)"
                 };
 
                 AnimateMorphReveal(combo);
@@ -729,7 +739,7 @@ public partial class MainWindow : Window
                 };
                 Grid.SetColumn(combo, 1);
 
-                deleteBtn.Click += (_, _) =>
+                deleteBtn.HoldConfirmed += (_, _) =>
                 {
                     if (combo.SelectedItem is not DlcService.AudioOption chosen || !_dlc.DeleteCustomSound(chosen.Value))
                         return;
@@ -1100,10 +1110,6 @@ public partial class MainWindow : Window
             return;
 
         AssignSoundToEvent(eventKey, relative);
-
-        _isImportMode = false;
-        _editingEventKey = null;
-        BtnAddCustomSound.Activated = false;
         BuildVoiceRows();
     }
 
@@ -1231,39 +1237,147 @@ public partial class MainWindow : Window
         _isInitializing = false;
     }
 
-    private async System.Threading.Tasks.Task LoadDlcCatalogAsync()
+    private static Brush CreateSkeletonShimmerBrush()
+    {
+        var transform = new TranslateTransform { X = -1.0 };
+        var anim = new DoubleAnimation
+        {
+            From = -1.0,
+            To = 1.0,
+            Duration = TimeSpan.FromMilliseconds(1100),
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+        transform.BeginAnimation(TranslateTransform.XProperty, anim);
+
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 0),
+            RelativeTransform = transform
+        };
+        brush.GradientStops.Add(new GradientStop(Color.FromRgb(42, 42, 42), 0.0));
+        brush.GradientStops.Add(new GradientStop(Color.FromRgb(64, 64, 64), 0.5));
+        brush.GradientStops.Add(new GradientStop(Color.FromRgb(42, 42, 42), 1.0));
+        return brush;
+    }
+
+    private Border CreateDlcSkeletonCard(Brush shimmerBrush)
+    {
+        var card = new Border
+        {
+            Background = (Brush)FindResource("SurfaceBgBrush"),
+            BorderBrush = (Brush)FindResource("BorderRestBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(95) });
+
+        var info = new StackPanel();
+        info.Children.Add(new Border
+        {
+            Height = 14,
+            Width = 155,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            CornerRadius = new CornerRadius(4),
+            Background = shimmerBrush
+        });
+        info.Children.Add(new Border
+        {
+            Height = 10,
+            Width = 235,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            CornerRadius = new CornerRadius(4),
+            Margin = new Thickness(0, 7, 0, 0),
+            Background = shimmerBrush
+        });
+        info.Children.Add(new Border
+        {
+            Height = 10,
+            Width = 165,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            CornerRadius = new CornerRadius(4),
+            Margin = new Thickness(0, 5, 0, 0),
+            Background = shimmerBrush
+        });
+        Grid.SetColumn(info, 0);
+
+        var actionSkeleton = new Border
+        {
+            Height = 32,
+            CornerRadius = new CornerRadius(6),
+            Background = shimmerBrush
+        };
+        Grid.SetColumn(actionSkeleton, 1);
+
+        grid.Children.Add(info);
+        grid.Children.Add(actionSkeleton);
+        card.Child = grid;
+        return card;
+    }
+
+    private List<Border> ShowDlcSkeletonCards(int count = 2)
     {
         PanelDlcList.Children.Clear();
+        var shimmer = CreateSkeletonShimmerBrush();
+        var cards = new List<Border>(count);
+        for (int i = 0; i < count; i++)
+        {
+            var card = CreateDlcSkeletonCard(shimmer);
+            cards.Add(card);
+            PanelDlcList.Children.Add(card);
+        }
+
+        if (ViewDlc.Visibility == Visibility.Visible)
+        {
+            AnimateWindowHeightToContent();
+        }
+
+        return cards;
+    }
+
+    private async System.Threading.Tasks.Task LoadDlcCatalogAsync()
+    {
+        var skeletonCards = ShowDlcSkeletonCards();
         TxtDlcStatus.Text = "Katalog yükleniyor...";
         BtnRefreshDlc.IsEnabled = false;
 
         try
         {
-            var catalog = await _dlc.FetchCatalogAsync();
+            var fetchTask = _dlc.FetchCatalogAsync();
+            var minSkeletonTask = System.Threading.Tasks.Task.Delay(260);
+            await System.Threading.Tasks.Task.WhenAll(fetchTask, minSkeletonTask);
+            var catalog = await fetchTask;
             var installed = _storage.LoadInstalledPacks();
 
             if (catalog.Count == 0)
             {
+                PanelDlcList.Children.Clear();
                 TxtDlcStatus.Text = "Katalogda henüz paket bulunamadı.";
                 return;
             }
 
             TxtDlcStatus.Text = $"{catalog.Count} ses paketi listelendi";
 
-            foreach (var pack in catalog)
+            var surfaceBg = (Brush)FindResource("SurfaceBgBrush");
+            var borderRest = (Brush)FindResource("BorderRestBrush");
+            var textSecondary = (Brush)FindResource("TextSecondaryBrush");
+
+            // Trim excess skeletons if catalog has fewer items than skeleton placeholders.
+            while (PanelDlcList.Children.Count > catalog.Count)
             {
+                PanelDlcList.Children.RemoveAt(PanelDlcList.Children.Count - 1);
+            }
+
+            for (int i = 0; i < catalog.Count; i++)
+            {
+                var pack = catalog[i];
                 var existing = installed.FirstOrDefault(
                     p => string.Equals(p.Id, pack.Id, StringComparison.OrdinalIgnoreCase));
-
-                var card = new Border
-                {
-                    Background = (Brush)FindResource("SurfaceBgBrush"),
-                    BorderBrush = (Brush)FindResource("BorderRestBrush"),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(10, 8, 10, 8),
-                    Margin = new Thickness(0, 0, 0, 8)
-                };
 
                 var grid = new Grid();
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1280,7 +1394,7 @@ public partial class MainWindow : Window
                 {
                     Text = pack.Description,
                     FontSize = 11.5,
-                    Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                    Foreground = textSecondary,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 2, 8, 0)
                 });
@@ -1302,17 +1416,33 @@ public partial class MainWindow : Window
                 };
                 actionBtn.Click += async (_, _) =>
                 {
-                    actionBtn.IsEnabled = false;
+                    bool needsDownload = existing is null || existing.Version != pack.Version;
+                    if (!needsDownload)
+                    {
+                        actionBtn.IsEnabled = false;
+                    }
+
                     try
                     {
-                        if (existing is null || existing.Version != pack.Version)
+                        if (needsDownload)
                         {
-                            var progress = new Progress<double>(p => actionBtn.Content = $"%{p:0}");
+                            actionBtn.SetProgressMode(true);
+                            var progress = new Progress<double>(p =>
+                            {
+                                actionBtn.AnimateFillProgress(p / 100.0);
+                                TxtDlcStatus.Text = $"{pack.Name} indiriliyor... %{p:0}";
+                            });
                             await _dlc.DownloadAndInstallPackAsync(pack, progress);
                             existing = _storage.LoadInstalledPacks().FirstOrDefault(
                                 p => string.Equals(p.Id, pack.Id, StringComparison.OrdinalIgnoreCase));
+
+                            actionBtn.AnimateFillProgress(1.0, 90);
+                            await System.Threading.Tasks.Task.Delay(120);
                             actionBtn.Content = "Uygula";
+                            actionBtn.Activated = true;
+                            actionBtn.SetProgressMode(false);
                             TxtDlcStatus.Text = $"{pack.Name} indirildi.";
+                            await System.Threading.Tasks.Task.Delay(250);
                         }
 
                         if (!string.Equals(_settings.ActivePackId, pack.Id, StringComparison.OrdinalIgnoreCase))
@@ -1358,6 +1488,10 @@ public partial class MainWindow : Window
                     }
                     catch (Exception ex)
                     {
+                        if (needsDownload)
+                        {
+                            actionBtn.SetProgressMode(false);
+                        }
                         TxtDlcStatus.Text = $"İndirme hatası: {ex.Message}";
                     }
                     finally
@@ -1369,12 +1503,58 @@ public partial class MainWindow : Window
 
                 grid.Children.Add(info);
                 grid.Children.Add(actionBtn);
-                card.Child = grid;
-                PanelDlcList.Children.Add(card);
+
+                if (i < skeletonCards.Count && skeletonCards[i].Child is UIElement skeletonContent)
+                {
+                    var card = skeletonCards[i];
+                    card.Child = null;
+                    grid.Opacity = 0.0;
+
+                    var handoffHost = new Grid();
+                    handoffHost.Children.Add(skeletonContent);
+                    handoffHost.Children.Add(grid);
+                    card.Child = handoffHost;
+
+                    var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+                    var duration = TimeSpan.FromMilliseconds(240);
+                    var fadeOut = new DoubleAnimation(1.0, 0.0, duration) { EasingFunction = ease };
+                    var fadeIn = new DoubleAnimation(0.0, 1.0, duration) { EasingFunction = ease };
+                    fadeIn.Completed += (_, _) =>
+                    {
+                        handoffHost.Children.Clear();
+                        grid.BeginAnimation(OpacityProperty, null);
+                        grid.Opacity = 1.0;
+                        card.Child = grid;
+                    };
+
+                    skeletonContent.BeginAnimation(OpacityProperty, fadeOut);
+                    grid.BeginAnimation(OpacityProperty, fadeIn);
+                }
+                else
+                {
+                    var card = new Border
+                    {
+                        Background = surfaceBg,
+                        BorderBrush = borderRest,
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(6),
+                        Padding = new Thickness(10, 8, 10, 8),
+                        Margin = new Thickness(0, 0, 0, 8),
+                        Opacity = 0.0,
+                        Child = grid
+                    };
+                    PanelDlcList.Children.Add(card);
+                    card.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(240))
+                    {
+                        BeginTime = TimeSpan.FromMilliseconds(40),
+                        EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+                    });
+                }
             }
         }
         catch
         {
+            PanelDlcList.Children.Clear();
             TxtDlcStatus.Text = "Katalog alınamadı (çevrimdışı veya repo henüz hazır değil).";
         }
         finally
@@ -1625,6 +1805,7 @@ public partial class MainWindow : Window
 
     private async void BtnRefreshDlc_Click(object sender, RoutedEventArgs e)
     {
+        BtnRefreshDlc.RotateIconOnce();
         await LoadDlcCatalogAsync();
     }
 

@@ -41,6 +41,7 @@
             <controls:RButton x:Name="TabDlc"
                               Content="DLC Paketleri"
                               IconGlyph="&#xE896;"
+                              UseAnimatedDownloadIcon="True"
                               AccentColor="#00A8FF"
                               Activated="False"
                               CompactLayout="True"
