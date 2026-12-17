@@ -96,6 +96,65 @@
                                            FontSize="16"
                                            HorizontalAlignment="Center"
                                            Margin="0,0,0,6" />
+                                <Canvas x:Name="PowerIconHost"
+                                        Width="16"
+                                        Height="17"
+                                        ClipToBounds="True"
+                                        HorizontalAlignment="Center"
+                                        Margin="0,0,0,5"
+                                        Visibility="Collapsed">
+                                    <Path x:Name="PowerBar"
+                                          Data="M 8,1.6 L 8,7.6"
+                                          Stroke="{TemplateBinding Foreground}"
+                                          StrokeThickness="1.35"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round">
+                                        <Path.RenderTransform>
+                                            <TranslateTransform x:Name="PowerBarTranslate" X="0" Y="0" />
+                                        </Path.RenderTransform>
+                                    </Path>
+                                    <Path Stroke="{TemplateBinding Foreground}"
+                                          StrokeThickness="1.35"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round">
+                                        <Path.RenderTransform>
+                                            <TranslateTransform x:Name="PowerArcTranslate" X="0" Y="0" />
+                                        </Path.RenderTransform>
+                                        <Path.Data>
+                                            <PathGeometry>
+                                                <PathFigure StartPoint="4.3,4.2">
+                                                    <BezierSegment Point1="1.6,7.0" Point2="2.2,11.6" Point3="4.8,13.0" />
+                                                    <QuadraticBezierSegment x:Name="PowerArcBottom" Point1="8,14.9" Point2="11.2,13.0" />
+                                                    <BezierSegment Point1="13.8,11.6" Point2="14.4,7.0" Point3="11.7,4.2" />
+                                                </PathFigure>
+                                            </PathGeometry>
+                                        </Path.Data>
+                                    </Path>
+                                </Canvas>
+                                <Canvas x:Name="CrossIconHost"
+                                        Width="16"
+                                        Height="16"
+                                        HorizontalAlignment="Center"
+                                        Margin="0,0,0,6"
+                                        Visibility="Collapsed">
+                                    <Path x:Name="CrossStroke1"
+                                          Data="M 3.2,3.2 L 12.8,12.8"
+                                          Stroke="{TemplateBinding Foreground}"
+                                          StrokeThickness="1.45"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeDashArray="10 10"
+                                          StrokeDashOffset="0" />
+                                    <Path x:Name="CrossStroke2"
+                                          Data="M 12.8,3.2 L 3.2,12.8"
+                                          Stroke="{TemplateBinding Foreground}"
+                                          StrokeThickness="1.45"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeDashArray="10 10"
+                                          StrokeDashOffset="0" />
+                                </Canvas>
                                 <ContentPresenter HorizontalAlignment="Center"
                                                   VerticalAlignment="Center"
                                                   RecognizesAccessKey="True" />
@@ -168,6 +227,14 @@
                         <Trigger Property="UseAnimatedDownloadIcon" Value="True">
                             <Setter TargetName="LeftGlyph" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="DownloadIconHost" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="UseAnimatedPowerIcon" Value="True">
+                            <Setter TargetName="TopGlyph" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="PowerIconHost" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="UseAnimatedCrossIcon" Value="True">
+                            <Setter TargetName="TopGlyph" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="CrossIconHost" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="Borderless" Value="True">
                             <Setter TargetName="BaseBorder" Property="BorderThickness" Value="0" />

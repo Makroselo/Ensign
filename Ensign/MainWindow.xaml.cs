@@ -70,6 +70,8 @@ public partial class MainWindow : Window
     private bool _farewellPlayed;
     private bool _dlcLoadedOnce;
     private int _heightAnimationVersion;
+    private int _moreSettingsAnimVersion;
+    private double _cachedChromeHeight;
     private bool _lightweightPromptChecked;
     private Style? _voiceComboItemStyle;
     private readonly Dictionary<string, RButton> _voiceTestButtons = new(StringComparer.OrdinalIgnoreCase);
@@ -592,23 +594,35 @@ public partial class MainWindow : Window
         view.BeginAnimation(OpacityProperty, fadeAnim);
     }
 
-    private void AnimateWindowHeightToContent(double? explicitFromHeight = null)
+    private void AnimateWindowHeightToContent(double? explicitFromHeight = null, double? explicitToHeight = null, Action? onCompleted = null)
     {
         if (!IsVisible || RootPanel.ActualWidth <= 0)
         {
+            onCompleted?.Invoke();
             SizeToContent = SizeToContent.Height;
             return;
         }
 
         double fromHeight = explicitFromHeight ?? ActualHeight;
         double verticalMargin = RootPanel.Margin.Top + RootPanel.Margin.Bottom;
-        double chromeHeight = Math.Max(0, ActualHeight - (RootPanel.ActualHeight + verticalMargin));
+        if (SizeToContent == SizeToContent.Height)
+            _cachedChromeHeight = Math.Max(0, ActualHeight - (RootPanel.ActualHeight + verticalMargin));
+        double chromeHeight = _cachedChromeHeight;
 
-        RootPanel.Measure(new Size(RootPanel.ActualWidth, double.PositiveInfinity));
-        double toHeight = Math.Ceiling(RootPanel.DesiredSize.Height + chromeHeight);
+        double toHeight;
+        if (explicitToHeight.HasValue)
+        {
+            toHeight = explicitToHeight.Value;
+        }
+        else
+        {
+            RootPanel.Measure(new Size(RootPanel.ActualWidth, double.PositiveInfinity));
+            toHeight = Math.Ceiling(RootPanel.DesiredSize.Height + chromeHeight);
+        }
 
         if (double.IsNaN(fromHeight) || fromHeight <= 0 || Math.Abs(toHeight - fromHeight) < 1.5)
         {
+            onCompleted?.Invoke();
             SizeToContent = SizeToContent.Height;
             return;
         }
@@ -627,6 +641,7 @@ public partial class MainWindow : Window
             if (version != _heightAnimationVersion)
                 return;
 
+            onCompleted?.Invoke();
             BeginAnimation(HeightProperty, null);
             SizeToContent = SizeToContent.Height;
         };
@@ -1815,6 +1830,22 @@ public partial class MainWindow : Window
             return;
 
         button.Activated = !button.Activated;
+
+        if (button == BtnStartupNet)
+            button.AnimatePowerPassThrough();
+        else if (button == BtnNetMonitor)
+            button.AnimateWifiWave();
+        else if (button == BtnScreenLock)
+            button.AnimateLockToggle();
+        else if (button == BtnShutdownFarewell)
+            button.AnimateCrossDraw();
+        else if (button == BtnBatteryStartupLow)
+            button.AnimateBatteryFill();
+        else if (button == BtnBatteryLow)
+            button.AnimateBatteryFill();
+        else if (button == BtnPowerCable)
+            button.AnimateElectricSpark();
+
         SaveCurrentSettings();
     }
 
@@ -1844,6 +1875,7 @@ public partial class MainWindow : Window
     private void BtnMoreSettings_Click(object sender, RoutedEventArgs e)
     {
         _isMoreSettingsExpanded = !_isMoreSettingsExpanded;
+        int animVersion = ++_moreSettingsAnimVersion;
 
         var chevronAnim = new DoubleAnimation(_isMoreSettingsExpanded ? 180 : 0, TimeSpan.FromMilliseconds(210))
         {
@@ -1854,30 +1886,34 @@ public partial class MainWindow : Window
 
         if (_isMoreSettingsExpanded)
         {
+            bool wasCollapsed = PanelMoreSettings.Visibility != Visibility.Visible;
             PanelMoreSettings.Visibility = Visibility.Visible;
+            PanelMoreSettings.IsHitTestVisible = true;
             PanelMoreSettings.Measure(new Size(RootPanel.ActualWidth > 0 ? RootPanel.ActualWidth : 462, double.PositiveInfinity));
             double offset = PanelMoreSettings.DesiredSize.Height > 0 ? PanelMoreSettings.DesiredSize.Height : 28;
 
-            var footerSlide = new DoubleAnimation(-offset, 0, TimeSpan.FromMilliseconds(210))
-            {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut }
-            };
+            var footerSlide = wasCollapsed
+                ? new DoubleAnimation(-offset, 0, TimeSpan.FromMilliseconds(210))
+                : new DoubleAnimation(0, TimeSpan.FromMilliseconds(210));
+            footerSlide.EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut };
             Timeline.SetDesiredFrameRate(footerSlide, 120);
             FooterMoreSettingsTranslate.BeginAnimation(TranslateTransform.YProperty, footerSlide);
 
-            var panelSlide = new DoubleAnimation(-8, 0, TimeSpan.FromMilliseconds(180))
-            {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-            };
+            var panelSlide = wasCollapsed
+                ? new DoubleAnimation(-8, 0, TimeSpan.FromMilliseconds(180))
+                : new DoubleAnimation(0, TimeSpan.FromMilliseconds(180));
+            panelSlide.EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut };
             Timeline.SetDesiredFrameRate(panelSlide, 120);
             PanelMoreSettingsTranslate.BeginAnimation(TranslateTransform.YProperty, panelSlide);
 
-            var fadeAnim = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180))
-            {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-            };
+            var fadeAnim = wasCollapsed
+                ? new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180))
+                : new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180));
+            fadeAnim.EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut };
             Timeline.SetDesiredFrameRate(fadeAnim, 120);
             PanelMoreSettings.BeginAnimation(OpacityProperty, fadeAnim);
+
+            AnimateWindowHeightToContent();
         }
         else
         {
@@ -1885,16 +1921,48 @@ public partial class MainWindow : Window
                 ? PanelMoreSettings.ActualHeight + PanelMoreSettings.Margin.Top + PanelMoreSettings.Margin.Bottom
                 : (PanelMoreSettings.DesiredSize.Height > 0 ? PanelMoreSettings.DesiredSize.Height : 28);
 
-            PanelMoreSettings.Visibility = Visibility.Collapsed;
+            PanelMoreSettings.IsHitTestVisible = false;
 
-            var footerSlide = new DoubleAnimation(offset, 0, TimeSpan.FromMilliseconds(210))
+            var panelSlide = new DoubleAnimation(-8, TimeSpan.FromMilliseconds(150))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+            };
+            Timeline.SetDesiredFrameRate(panelSlide, 120);
+            PanelMoreSettingsTranslate.BeginAnimation(TranslateTransform.YProperty, panelSlide);
+
+            var fadeAnim = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(150))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+            };
+            Timeline.SetDesiredFrameRate(fadeAnim, 120);
+            PanelMoreSettings.BeginAnimation(OpacityProperty, fadeAnim);
+
+            var footerSlide = new DoubleAnimation(-offset, TimeSpan.FromMilliseconds(210))
             {
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut }
             };
             Timeline.SetDesiredFrameRate(footerSlide, 120);
             FooterMoreSettingsTranslate.BeginAnimation(TranslateTransform.YProperty, footerSlide);
-        }
 
-        AnimateWindowHeightToContent();
+            double verticalMargin = RootPanel.Margin.Top + RootPanel.Margin.Bottom;
+            if (SizeToContent == SizeToContent.Height)
+                _cachedChromeHeight = Math.Max(0, ActualHeight - (RootPanel.ActualHeight + verticalMargin));
+            RootPanel.Measure(new Size(RootPanel.ActualWidth > 0 ? RootPanel.ActualWidth : 462, double.PositiveInfinity));
+            double targetHeight = Math.Ceiling(RootPanel.DesiredSize.Height - offset + _cachedChromeHeight);
+
+            AnimateWindowHeightToContent(null, targetHeight, () =>
+            {
+                if (animVersion != _moreSettingsAnimVersion || _isMoreSettingsExpanded)
+                    return;
+
+                PanelMoreSettings.Visibility = Visibility.Collapsed;
+                PanelMoreSettings.BeginAnimation(OpacityProperty, null);
+                PanelMoreSettings.Opacity = 1.0;
+                PanelMoreSettingsTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+                PanelMoreSettingsTranslate.Y = 0;
+                FooterMoreSettingsTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+                FooterMoreSettingsTranslate.Y = 0;
+            });
+        }
     }
 }

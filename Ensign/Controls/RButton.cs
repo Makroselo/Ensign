@@ -21,6 +21,12 @@ public class RButton : Button
     private TranslateTransform? _downloadArrowTranslate;
     private TranslateTransform? _downloadTrayTranslate;
     private QuadraticBezierSegment? _downloadTrayCurve;
+    private FrameworkElement? _powerBar;
+    private TranslateTransform? _powerBarTranslate;
+    private TranslateTransform? _powerArcTranslate;
+    private QuadraticBezierSegment? _powerArcBottom;
+    private System.Windows.Shapes.Path? _crossStroke1;
+    private System.Windows.Shapes.Path? _crossStroke2;
     private bool _holdTriggered;
     private bool _isHolding;
     private int _holdGeneration;
@@ -162,6 +168,32 @@ public class RButton : Button
         set => SetValue(UseAnimatedDownloadIconProperty, value);
     }
 
+    public static readonly DependencyProperty UseAnimatedPowerIconProperty =
+        DependencyProperty.Register(
+            nameof(UseAnimatedPowerIcon),
+            typeof(bool),
+            typeof(RButton),
+            new PropertyMetadata(false));
+
+    public bool UseAnimatedPowerIcon
+    {
+        get => (bool)GetValue(UseAnimatedPowerIconProperty);
+        set => SetValue(UseAnimatedPowerIconProperty, value);
+    }
+
+    public static readonly DependencyProperty UseAnimatedCrossIconProperty =
+        DependencyProperty.Register(
+            nameof(UseAnimatedCrossIcon),
+            typeof(bool),
+            typeof(RButton),
+            new PropertyMetadata(false));
+
+    public bool UseAnimatedCrossIcon
+    {
+        get => (bool)GetValue(UseAnimatedCrossIconProperty);
+        set => SetValue(UseAnimatedCrossIconProperty, value);
+    }
+
     public static readonly DependencyProperty HoldDurationMsProperty =
         DependencyProperty.Register(
             nameof(HoldDurationMs),
@@ -188,6 +220,12 @@ public class RButton : Button
         _downloadArrowTranslate = GetTemplateChild("DownloadArrowTranslate") as TranslateTransform;
         _downloadTrayTranslate = GetTemplateChild("DownloadTrayTranslate") as TranslateTransform;
         _downloadTrayCurve = GetTemplateChild("DownloadTrayCurve") as QuadraticBezierSegment;
+        _powerBar = GetTemplateChild("PowerBar") as FrameworkElement;
+        _powerBarTranslate = GetTemplateChild("PowerBarTranslate") as TranslateTransform;
+        _powerArcTranslate = GetTemplateChild("PowerArcTranslate") as TranslateTransform;
+        _powerArcBottom = GetTemplateChild("PowerArcBottom") as QuadraticBezierSegment;
+        _crossStroke1 = GetTemplateChild("CrossStroke1") as System.Windows.Shapes.Path;
+        _crossStroke2 = GetTemplateChild("CrossStroke2") as System.Windows.Shapes.Path;
         UpdateFillBrush();
     }
 
@@ -303,6 +341,254 @@ public class RButton : Button
         scaleAnim.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+    }
+
+    public void AnimateIconPulse(double peakScale = 1.22, int durationMs = 360)
+    {
+        var glyph = CompactLayout ? _leftGlyph : _topGlyph;
+        if (glyph is null)
+            return;
+
+        glyph.RenderTransformOrigin = new Point(0.5, 0.5);
+        if (glyph.RenderTransform is not ScaleTransform scale)
+        {
+            scale = new ScaleTransform(1.0, 1.0);
+            glyph.RenderTransform = scale;
+        }
+
+        var anim = new DoubleAnimationUsingKeyFrames();
+        anim.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        anim.KeyFrames.Add(new EasingDoubleKeyFrame(peakScale, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.38)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        anim.KeyFrames.Add(new EasingDoubleKeyFrame(0.94, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.72)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        anim.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
+    }
+
+    public void AnimateIconWiggle(double maxAngle = 11.0, int durationMs = 380)
+    {
+        var glyph = CompactLayout ? _leftGlyph : _topGlyph;
+        if (glyph is null)
+            return;
+
+        glyph.RenderTransformOrigin = new Point(0.5, 0.5);
+        if (glyph.RenderTransform is not RotateTransform rotate)
+        {
+            rotate = new RotateTransform(0);
+            glyph.RenderTransform = rotate;
+        }
+
+        var anim = new DoubleAnimationUsingKeyFrames();
+        anim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        anim.KeyFrames.Add(new EasingDoubleKeyFrame(-maxAngle, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.22)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        anim.KeyFrames.Add(new EasingDoubleKeyFrame(maxAngle * 0.82, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.48)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        anim.KeyFrames.Add(new EasingDoubleKeyFrame(-maxAngle * 0.45, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.74)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        anim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        rotate.BeginAnimation(RotateTransform.AngleProperty, anim);
+    }
+
+    public void AnimateIconQuarterTurn(int durationMs = 340)
+    {
+        var glyph = CompactLayout ? _leftGlyph : _topGlyph;
+        if (glyph is null)
+            return;
+
+        glyph.RenderTransformOrigin = new Point(0.5, 0.5);
+        if (glyph.RenderTransform is not RotateTransform rotate)
+        {
+            rotate = new RotateTransform(0);
+            glyph.RenderTransform = rotate;
+        }
+
+        rotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation
+        {
+            From = 0.0,
+            To = 90.0,
+            Duration = TimeSpan.FromMilliseconds(durationMs),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
+    }
+
+    public void AnimateWifiWave(int durationMs = 440)
+    {
+        var glyph = CompactLayout ? _leftGlyph : _topGlyph;
+        if (glyph is null)
+            return;
+
+        string baseGlyph = IconGlyph;
+        var glyphAnim = new StringAnimationUsingKeyFrames
+        {
+            FillBehavior = FillBehavior.Stop
+        };
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame("\uE872", KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame("\uE873", KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.25))));
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame("\uE874", KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.50))));
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame(baseGlyph, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs))));
+        BeginAnimation(IconGlyphProperty, glyphAnim);
+
+        AnimateIconPulse(1.14, durationMs);
+    }
+
+    public void AnimatePowerPassThrough(int durationMs = 480)
+    {
+        if (!UseAnimatedPowerIcon ||
+            _powerBar is null ||
+            _powerBarTranslate is null ||
+            _powerArcTranslate is null ||
+            _powerArcBottom is null)
+            return;
+
+        var barY = new DoubleAnimationUsingKeyFrames();
+        barY.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        barY.KeyFrames.Add(new EasingDoubleKeyFrame(-10.5, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.38)), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+        barY.KeyFrames.Add(new DiscreteDoubleKeyFrame(11.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.41))));
+        barY.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        _powerBarTranslate.BeginAnimation(TranslateTransform.YProperty, barY);
+
+        var barOpacity = new DoubleAnimationUsingKeyFrames();
+        barOpacity.KeyFrames.Add(new DiscreteDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        barOpacity.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.38))));
+        barOpacity.KeyFrames.Add(new DiscreteDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.41))));
+        barOpacity.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.70))));
+        barOpacity.KeyFrames.Add(new DiscreteDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs))));
+        _powerBar.BeginAnimation(OpacityProperty, barOpacity);
+
+        var arcCurveAnim = new PointAnimationUsingKeyFrames();
+        arcCurveAnim.KeyFrames.Add(new EasingPointKeyFrame(new Point(8, 14.9), KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        arcCurveAnim.KeyFrames.Add(new DiscretePointKeyFrame(new Point(8, 14.9), KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.42))));
+        arcCurveAnim.KeyFrames.Add(new EasingPointKeyFrame(new Point(8, 14.2), KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.64)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        arcCurveAnim.KeyFrames.Add(new EasingPointKeyFrame(new Point(8, 15.05), KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.84)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        arcCurveAnim.KeyFrames.Add(new EasingPointKeyFrame(new Point(8, 14.9), KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        _powerArcBottom.BeginAnimation(QuadraticBezierSegment.Point1Property, arcCurveAnim);
+
+        var arcYAnim = new DoubleAnimationUsingKeyFrames();
+        arcYAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        arcYAnim.KeyFrames.Add(new DiscreteDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.42))));
+        arcYAnim.KeyFrames.Add(new EasingDoubleKeyFrame(-0.3, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.64)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        arcYAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.84)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        arcYAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        _powerArcTranslate.BeginAnimation(TranslateTransform.YProperty, arcYAnim);
+    }
+
+    public void AnimateLockToggle(int durationMs = 420)
+    {
+        var glyph = CompactLayout ? _leftGlyph : _topGlyph;
+        if (glyph is null)
+            return;
+
+        string baseGlyph = IconGlyph;
+        var glyphAnim = new StringAnimationUsingKeyFrames
+        {
+            FillBehavior = FillBehavior.Stop
+        };
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame("\uE785", KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame(baseGlyph, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.52))));
+        BeginAnimation(IconGlyphProperty, glyphAnim);
+
+        glyph.RenderTransformOrigin = new Point(0.5, 0.5);
+        if (glyph.RenderTransform is not TranslateTransform translate)
+        {
+            translate = new TranslateTransform(0, 0);
+            glyph.RenderTransform = translate;
+        }
+
+        var yAnim = new DoubleAnimationUsingKeyFrames();
+        yAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        yAnim.KeyFrames.Add(new EasingDoubleKeyFrame(-2.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.25)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        yAnim.KeyFrames.Add(new EasingDoubleKeyFrame(1.2, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.58)), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+        yAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        translate.BeginAnimation(TranslateTransform.YProperty, yAnim);
+    }
+
+    public void AnimateCrossDraw(int durationMs = 360)
+    {
+        if (!UseAnimatedCrossIcon || _crossStroke1 is null || _crossStroke2 is null)
+            return;
+
+        _crossStroke1.StrokeDashOffset = 10.0;
+        _crossStroke2.StrokeDashOffset = 10.0;
+
+        int strokeMs = (int)(durationMs * 0.55);
+        int secondDelayMs = (int)(durationMs * 0.38);
+
+        _crossStroke1.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, new DoubleAnimation
+        {
+            From = 10.0,
+            To = 0.0,
+            Duration = TimeSpan.FromMilliseconds(strokeMs),
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        });
+
+        _crossStroke2.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, new DoubleAnimation
+        {
+            From = 10.0,
+            To = 0.0,
+            BeginTime = TimeSpan.FromMilliseconds(secondDelayMs),
+            Duration = TimeSpan.FromMilliseconds(strokeMs),
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        });
+    }
+
+    public void AnimateBatteryFill(int durationMs = 480)
+    {
+        var glyph = CompactLayout ? _leftGlyph : _topGlyph;
+        if (glyph is null)
+            return;
+
+        string baseGlyph = IconGlyph;
+        var glyphAnim = new StringAnimationUsingKeyFrames
+        {
+            FillBehavior = FillBehavior.Stop
+        };
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame("\uE850", KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame("\uE852", KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.20))));
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame("\uE854", KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.40))));
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame("\uE856", KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.60))));
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame("\uE858", KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.80))));
+        glyphAnim.KeyFrames.Add(new DiscreteStringKeyFrame(baseGlyph, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs))));
+        BeginAnimation(IconGlyphProperty, glyphAnim);
+
+        AnimateIconPulse(1.16, durationMs);
+    }
+
+    public void AnimateElectricSpark(int durationMs = 360)
+    {
+        var glyph = CompactLayout ? _leftGlyph : _topGlyph;
+        if (glyph is null)
+            return;
+
+        var opacityAnim = new DoubleAnimationUsingKeyFrames();
+        opacityAnim.KeyFrames.Add(new DiscreteDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        opacityAnim.KeyFrames.Add(new DiscreteDoubleKeyFrame(0.20, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.16))));
+        opacityAnim.KeyFrames.Add(new DiscreteDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.34))));
+        opacityAnim.KeyFrames.Add(new DiscreteDoubleKeyFrame(0.28, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.52))));
+        opacityAnim.KeyFrames.Add(new DiscreteDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.72))));
+        glyph.BeginAnimation(OpacityProperty, opacityAnim);
+
+        glyph.RenderTransformOrigin = new Point(0.5, 0.5);
+        var group = new TransformGroup();
+        var scale = new ScaleTransform(1.0, 1.0);
+        var rotate = new RotateTransform(0.0);
+        group.Children.Add(scale);
+        group.Children.Add(rotate);
+        glyph.RenderTransform = group;
+
+        var scaleAnim = new DoubleAnimationUsingKeyFrames();
+        scaleAnim.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        scaleAnim.KeyFrames.Add(new EasingDoubleKeyFrame(1.32, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.25)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        scaleAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.92, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.55)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        scaleAnim.KeyFrames.Add(new EasingDoubleKeyFrame(1.16, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.76)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        scaleAnim.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+
+        var rotAnim = new DoubleAnimationUsingKeyFrames();
+        rotAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        rotAnim.KeyFrames.Add(new EasingDoubleKeyFrame(-12.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.22))));
+        rotAnim.KeyFrames.Add(new EasingDoubleKeyFrame(11.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.50))));
+        rotAnim.KeyFrames.Add(new EasingDoubleKeyFrame(-5.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.76))));
+        rotAnim.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs))));
+        rotate.BeginAnimation(RotateTransform.AngleProperty, rotAnim);
     }
 
     public void SetProgressMode(bool active, double expandedHeight = 32.0, double barHeight = 10.0)
