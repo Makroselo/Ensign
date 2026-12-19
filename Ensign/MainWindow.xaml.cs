@@ -23,21 +23,21 @@ namespace Ensign;
 
 public partial class MainWindow : Window
 {
-    private sealed record VoiceEventRow(string Key, string Label, string Group);
+    private sealed record VoiceEventRow(string Key, string LabelKey, string Group);
 
     private static readonly VoiceEventRow[] VoiceEventDefinitions =
     [
-        new(SystemEventsKeys.StartupOnline, "Açılış (İnternet var)", "Temel"),
-        new(SystemEventsKeys.StartupOffline, "Açılış (İnternet yok)", "Temel"),
-        new(SystemEventsKeys.NetworkLost, "İnternet kopma", "Temel"),
-        new(SystemEventsKeys.NetworkRestored, "İnternet gelme", "Temel"),
-        new(SystemEventsKeys.ScreenLock, "Kilit (Win+L)", "Temel"),
-        new(SystemEventsKeys.ShutdownFarewell, "Veda", "Temel"),
-        new(SystemEventsKeys.BatteryStartupLow, "Düşük batarya açılış", "Laptop Batarya"),
-        new(SystemEventsKeys.BatteryLow, "Batarya % düşüş", "Laptop Batarya"),
-        new(SystemEventsKeys.PowerPlugged, "Fişe takılma", "Laptop Batarya"),
-        new(SystemEventsKeys.PowerUnpluggedNormal, "Fişten ayrılma", "Laptop Batarya"),
-        new(SystemEventsKeys.PowerUnpluggedEarly, "Erken fişten çekme", "Laptop Batarya")
+        new(SystemEventsKeys.StartupOnline, "Event.StartupOnline", "Group.Basic"),
+        new(SystemEventsKeys.StartupOffline, "Event.StartupOffline", "Group.Basic"),
+        new(SystemEventsKeys.NetworkLost, "Event.NetworkLost", "Group.Basic"),
+        new(SystemEventsKeys.NetworkRestored, "Event.NetworkRestored", "Group.Basic"),
+        new(SystemEventsKeys.ScreenLock, "Event.ScreenLock", "Group.Basic"),
+        new(SystemEventsKeys.ShutdownFarewell, "Event.ShutdownFarewell", "Group.Basic"),
+        new(SystemEventsKeys.BatteryStartupLow, "Event.BatteryStartupLow", "Group.Battery"),
+        new(SystemEventsKeys.BatteryLow, "Event.BatteryLow", "Group.Battery"),
+        new(SystemEventsKeys.PowerPlugged, "Event.PowerPlugged", "Group.Battery"),
+        new(SystemEventsKeys.PowerUnpluggedNormal, "Event.PowerUnpluggedNormal", "Group.Battery"),
+        new(SystemEventsKeys.PowerUnpluggedEarly, "Event.PowerUnpluggedEarly", "Group.Battery")
     ];
 
     private static readonly SolidColorBrush OnlineBrush = CreateFrozenBrush(16, 185, 129);
@@ -75,6 +75,8 @@ public partial class MainWindow : Window
     private bool _lightweightPromptChecked;
     private Style? _voiceComboItemStyle;
     private readonly Dictionary<string, RButton> _voiceTestButtons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Action<bool>> _voiceRowEditMorphs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SoundPackManifest> _dlcManifests = new(StringComparer.OrdinalIgnoreCase);
     private bool _autoImportFromDrag;
     private bool _isMoreSettingsExpanded;
     private CancellationTokenSource? _dragLeaveCts;
@@ -129,11 +131,11 @@ public partial class MainWindow : Window
 
         if (!_dlc.HasPackAudioFiles(PresetIds.Cyclops))
         {
-            TxtDataPathInfo.Text = "Cyclops ses paketi indiriliyor...";
+            TxtDataPathInfo.Text = LocalizationService.Get("Pack.DownloadingDefault");
             try
             {
                 var progress = new Progress<double>(p =>
-                    TxtDataPathInfo.Text = $"Cyclops ses paketi indiriliyor... %{p:0}");
+                    TxtDataPathInfo.Text = LocalizationService.Format("Pack.DownloadingDefaultPct", $"{p:0}"));
 
                 if (await _dlc.EnsureDefaultPackAsync(progress))
                 {
@@ -142,12 +144,12 @@ public partial class MainWindow : Window
                 }
                 else
                 {
-                    TxtDataPathInfo.Text = "Cyclops paketi bulunamadı (katalog boş).";
+                    TxtDataPathInfo.Text = LocalizationService.Get("Pack.DefaultNotFound");
                 }
             }
             catch
             {
-                TxtDataPathInfo.Text = "Cyclops paketi indirilemedi (çevrimdışı veya katalog yok).";
+                TxtDataPathInfo.Text = LocalizationService.Get("Pack.DefaultError");
             }
         }
 
@@ -158,7 +160,9 @@ public partial class MainWindow : Window
     {
         Dispatcher.InvokeAsync(() =>
         {
-            TxtNetworkStatus.Text = isOnline ? "Ağ: Çevrimiçi" : "Ağ: Çevrimdışı";
+            TxtNetworkStatus.Text = isOnline
+                ? LocalizationService.Get("Network.Online")
+                : LocalizationService.Get("Network.Offline");
             TxtNetworkStatus.Foreground = isOnline ? OnlineBrush : OfflineBrush;
         });
     }
@@ -237,8 +241,8 @@ public partial class MainWindow : Window
 
         var result = MessageBox.Show(
             this,
-            "Bilgisayarınızda .NET 10 Desktop Runtime kurulu görünüyor.\n\nİsterseniz çok daha hafif olan standart Ensign sürümüne geçiş yapabilirsiniz. Şimdi hafif sürümü indirip geçmek ister misiniz?",
-            "Hafif Sürüm Mevcut",
+            LocalizationService.Get("Update.LightweightBody"),
+            LocalizationService.Get("Update.LightweightTitle"),
             MessageBoxButton.YesNo,
             MessageBoxImage.Information);
 
@@ -277,7 +281,7 @@ public partial class MainWindow : Window
             _isExiting = true;
             if (!_farewellPlayed && _settings.ShutdownFarewellEnabled)
             {
-                ShutdownBlockReasonCreate(hwnd, "Veda sesi çalınıyor...");
+                ShutdownBlockReasonCreate(hwnd, LocalizationService.Get("Shutdown.BlockingReason"));
                 try
                 {
                     PlayFarewellOnce();
@@ -349,6 +353,7 @@ public partial class MainWindow : Window
     private void LoadAndBindSettings()
     {
         _settings = _storage.LoadSettings();
+        LocalizationService.SetLanguage(_settings.Language);
 
         BtnStartupNet.Activated = _settings.StartupInternetCheck;
         BtnNetMonitor.Activated = _settings.InternetMonitorEnabled;
@@ -363,14 +368,60 @@ public partial class MainWindow : Window
         TxtBatteryThresholdValue.Text = $"{(int)SliderBatteryThreshold.Value}%";
         ChkRunAtStartup.IsChecked = _settings.RunAtStartup;
         ChkAutoUpdate.IsChecked = _settings.AutoUpdateEnabled;
+        UpdateLanguageSegmentedControl(animate: false);
         StartupService.SyncStartupRegistration(_settings.RunAtStartup);
         ResetVoiceDraftFromSettings();
         ChkAllPackSounds.IsChecked = _draftShowAllPackSounds;
 
+        ApplyLocalizedStrings();
+    }
+
+    private void ApplyLocalizedStrings()
+    {
+        TabSettings.Content = LocalizationService.Get("Tab.Settings");
+        TabVoices.Content = LocalizationService.Get("Tab.Voices");
+        TabDlc.Content = LocalizationService.Get("Tab.Dlc");
+
+        TxtSystemSectionTitle.Text = LocalizationService.Get("Section.SystemNetwork");
+        BtnStartupNet.Content = LocalizationService.Get("Btn.Startup");
+        BtnNetMonitor.Content = LocalizationService.Get("Btn.NetMonitor");
+        BtnScreenLock.Content = LocalizationService.Get("Btn.ScreenLock");
+        BtnScreenLock.ToolTip = LocalizationService.Get("Btn.ScreenLockTooltip");
+        BtnShutdownFarewell.Content = LocalizationService.Get("Btn.Farewell");
+
+        TxtPowerSectionTitle.Text = LocalizationService.Get("Section.PowerBattery");
+        BtnBatteryStartupLow.Content = LocalizationService.Get("Btn.BatteryStartupLow");
+        BtnBatteryLow.Content = LocalizationService.Get("Btn.BatteryLow");
+        BtnPowerCable.Content = LocalizationService.Get("Btn.PowerCable");
+        TxtBatteryThresholdLabel.Text = LocalizationService.Get("Label.BatteryThreshold");
+
+        ChkRunAtStartup.Content = LocalizationService.Get("More.RunAtStartup");
+        ChkAutoUpdate.Content = LocalizationService.Get("More.AutoUpdate");
+        BtnMoreSettings.ToolTip = LocalizationService.Get("More.Tooltip");
+
         var version = Assembly.GetExecutingAssembly().GetName().Version;
-        TxtVersion.Text = version is not null
-            ? $"Sürüm: {version.Major}.{version.Minor}.{version.Build}"
-            : "Sürüm: 0.1.0";
+        var versionText = version is not null
+            ? $"{version.Major}.{version.Minor}.{version.Build}"
+            : "0.1.0";
+        TxtVersion.Text = LocalizationService.Format("Version.Format", versionText);
+
+        TxtActivePackLabel.Text = LocalizationService.Get("Voices.Preset");
+        BtnAddCustomSound.Content = LocalizationService.Get("Voices.AddSound");
+        BtnOpenAudioFolder.Content = LocalizationService.Get("Voices.Folder");
+        ChkAllPackSounds.Content = LocalizationService.Get("Voices.AllPackSounds");
+        BtnVoiceRevert.Content = LocalizationService.Get("Voices.Revert");
+        BtnVoiceSave.Content = LocalizationService.Get("Voices.Save");
+
+        BtnRefreshDlc.Content = LocalizationService.Get("Dlc.Refresh");
+        if (!_dlcLoadedOnce)
+            TxtDlcStatus.Text = LocalizationService.Get("Dlc.HeaderDefault");
+
+        TxtNetworkStatus.Text = _monitor.IsOnline
+            ? LocalizationService.Get("Network.Online")
+            : LocalizationService.Get("Network.Offline");
+        TxtPowerStatus.Text = _monitor.GetCurrentPowerLabel();
+
+        _tray.RefreshLanguage();
     }
 
     private void SaveCurrentSettings()
@@ -672,6 +723,7 @@ public partial class MainWindow : Window
 
         PanelVoiceRows.Children.Clear();
         _voiceTestButtons.Clear();
+        _voiceRowEditMorphs.Clear();
         var draftSettings = CreateVoiceDraftSettings();
         var allPackOptions = _draftShowAllPackSounds
             ? _dlc.GetAvailableAudioOptionsForEvent(draftSettings, SystemEventsKeys.StartupOnline)
@@ -689,7 +741,7 @@ public partial class MainWindow : Window
                 currentGroup = def.Group;
                 PanelVoiceRows.Children.Add(new TextBlock
                 {
-                    Text = currentGroup,
+                    Text = LocalizationService.Get(currentGroup),
                     FontSize = 12.5,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = textPrimaryBrush,
@@ -705,44 +757,63 @@ public partial class MainWindow : Window
 
             var label = new TextBlock
             {
-                Text = def.Label,
+                Text = LocalizationService.Get(def.LabelKey),
                 FontSize = 12,
                 Foreground = textSecondaryBrush,
                 VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(label, 0);
 
-            if (_isImportMode && _editingEventKey == def.Key)
+            if (_isImportMode)
             {
+                bool isEditing = string.Equals(_editingEventKey, def.Key, StringComparison.OrdinalIgnoreCase);
+
+                var dropBox = CreateDropZone(def.Key);
+                dropBox.Visibility = isEditing ? Visibility.Collapsed : Visibility.Visible;
+                dropBox.Opacity = isEditing ? 0.0 : 1.0;
+                dropBox.IsHitTestVisible = !isEditing;
+
                 var combo = new ComboBox
                 {
                     Height = 32,
                     ItemsSource = options,
-                    ItemContainerStyle = GetVoiceComboItemStyle()
+                    ItemContainerStyle = GetVoiceComboItemStyle(),
+                    Visibility = isEditing ? Visibility.Visible : Visibility.Collapsed,
+                    Opacity = isEditing ? 1.0 : 0.0,
+                    IsHitTestVisible = isEditing
                 };
                 var selected = ResolveSelectedOption(options, _draftEventVoices.GetValueOrDefault(def.Key, "-"), _draftActivePackId);
                 combo.SelectedItem = selected;
 
+                bool canDelete = _dlc.IsCustomSound(selected.Value);
+                var deleteScale = new ScaleTransform(isEditing ? 1.0 : 0.65, isEditing ? 1.0 : 0.65);
                 var deleteBtn = new RButton
                 {
-                    Content = "Sil",
+                    Content = string.Empty,
+                    UseAnimatedTrashIcon = true,
                     CompactLayout = true,
                     Height = 32,
-                    Width = 44,
-                    Padding = new Thickness(6, 2, 6, 2),
+                    Width = 36,
+                    Padding = new Thickness(0),
                     Margin = new Thickness(0, 0, 6, 0),
-                    FontSize = 11.5,
                     AccentColor = Color.FromRgb(220, 53, 69),
-                    Activated = true,
+                    Activated = canDelete,
                     HoldToConfirm = true,
                     HoldDurationMs = 650,
                     FillOpacity = 0.50,
-                    IsEnabled = _dlc.IsCustomSound(selected.Value),
-                    ToolTip = "Silmek için basılı tutun (yalnızca kendi eklediğiniz custom sesler)"
+                    IsEnabled = canDelete,
+                    ToolTip = LocalizationService.Get("Voices.DeleteTooltip"),
+                    Opacity = isEditing ? 1.0 : 0.0,
+                    RenderTransformOrigin = new Point(0.5, 0.5),
+                    RenderTransform = deleteScale
                 };
 
-                AnimateMorphReveal(combo);
-                AnimateMorphReveal(deleteBtn);
+                var deleteWrapper = new Grid
+                {
+                    Width = isEditing ? 42.0 : 0.0,
+                    ClipToBounds = true
+                };
+                deleteWrapper.Children.Add(deleteBtn);
 
                 combo.SelectionChanged += (_, _) =>
                 {
@@ -750,14 +821,91 @@ public partial class MainWindow : Window
                         return;
 
                     AssignSoundToEvent(def.Key, chosen.Value);
-                    deleteBtn.IsEnabled = _dlc.IsCustomSound(chosen.Value);
+                    bool canDeleteChosen = _dlc.IsCustomSound(chosen.Value);
+                    deleteBtn.IsEnabled = canDeleteChosen;
+                    deleteBtn.Activated = canDeleteChosen;
                 };
-                Grid.SetColumn(combo, 1);
 
-                deleteBtn.HoldConfirmed += (_, _) =>
+                bool isCompletingDelete = false;
+                (TranslateTransform Translate, ScaleTransform Scale, FrameworkElement Element)? GetComboContentSiteTransforms()
+                {
+                    if (combo.Template?.FindName("ContentSite", combo) is not FrameworkElement site)
+                        return null;
+
+                    if (site.RenderTransform is TransformGroup group &&
+                        group.Children.Count == 2 &&
+                        group.Children[0] is ScaleTransform sc &&
+                        group.Children[1] is TranslateTransform tr)
+                    {
+                        return (tr, sc, site);
+                    }
+
+                    var scale = new ScaleTransform(1.0, 1.0);
+                    var translate = new TranslateTransform(0.0, 0.0);
+                    var newGroup = new TransformGroup();
+                    newGroup.Children.Add(scale);
+                    newGroup.Children.Add(translate);
+                    site.RenderTransformOrigin = new Point(0.5, 0.5);
+                    site.RenderTransform = newGroup;
+                    return (translate, scale, site);
+                }
+
+                deleteBtn.FillProgressChanged += p =>
+                {
+                    if (isCompletingDelete)
+                        return;
+
+                    var info = GetComboContentSiteTransforms();
+                    if (info is null)
+                        return;
+
+                    var (tr, sc, site) = info.Value;
+                    if (p <= 0.001)
+                    {
+                        tr.X = 0.0;
+                        sc.ScaleX = 1.0;
+                        sc.ScaleY = 1.0;
+                        site.Opacity = 1.0;
+                        return;
+                    }
+
+                    double comboW = combo.ActualWidth > 0 ? combo.ActualWidth : 180.0;
+                    double siteW = site.ActualWidth > 0 ? site.ActualWidth : 40.0;
+                    double travel = Math.Max(20.0, (comboW * 0.50) - (siteW * 0.5));
+                    double ease = Math.Pow(p, 1.15);
+                    tr.X = ease * travel;
+                    double s = 1.0 - (0.12 * ease);
+                    sc.ScaleX = s;
+                    sc.ScaleY = s;
+                    site.Opacity = 1.0 - (0.15 * p);
+                };
+
+                deleteBtn.HoldConfirmed += async (_, _) =>
                 {
                     if (combo.SelectedItem is not DlcService.AudioOption chosen || !_dlc.DeleteCustomSound(chosen.Value))
                         return;
+
+                    isCompletingDelete = true;
+
+                    var siteInfo = GetComboContentSiteTransforms();
+                    if (siteInfo is not null)
+                    {
+                        var (tr, sc, site) = siteInfo.Value;
+                        double exitX = (combo.ActualWidth > 0 ? combo.ActualWidth : 180.0) + 20.0;
+                        var exitEase = new ExponentialEase { EasingMode = EasingMode.EaseIn, Exponent = 4.5 };
+
+                        var flyOut = new DoubleAnimation(tr.X, exitX, TimeSpan.FromMilliseconds(95)) { EasingFunction = exitEase };
+                        var shrink = new DoubleAnimation(sc.ScaleX, 0.35, TimeSpan.FromMilliseconds(95)) { EasingFunction = exitEase };
+                        var fadeOut = new DoubleAnimation(site.Opacity, 0.0, TimeSpan.FromMilliseconds(90)) { EasingFunction = exitEase };
+                        Timeline.SetDesiredFrameRate(flyOut, 120);
+                        Timeline.SetDesiredFrameRate(shrink, 120);
+                        Timeline.SetDesiredFrameRate(fadeOut, 120);
+
+                        tr.BeginAnimation(TranslateTransform.XProperty, flyOut);
+                        sc.BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
+                        sc.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
+                        site.BeginAnimation(OpacityProperty, fadeOut);
+                    }
 
                     ClearDeletedSoundFromDictionary(_draftEventVoices, chosen.Value);
                     ClearDeletedSoundFromDictionary(_draftCustomVoices, chosen.Value);
@@ -766,77 +914,176 @@ public partial class MainWindow : Window
 
                     _storage.SaveSettings(_settings);
                     UpdateVoiceActionButtons();
-                    BuildVoiceRows();
+
+                    var updatedSettings = CreateVoiceDraftSettings();
+                    var updatedOptions = _draftShowAllPackSounds
+                        ? _dlc.GetAvailableAudioOptionsForEvent(updatedSettings, SystemEventsKeys.StartupOnline)
+                        : _dlc.GetAvailableAudioOptionsForEvent(updatedSettings, def.Key);
+                    var updatedSelected = ResolveSelectedOption(
+                        updatedOptions,
+                        _draftEventVoices.GetValueOrDefault(def.Key, "-"),
+                        _draftActivePackId);
+
+                    await System.Threading.Tasks.Task.Delay(105);
+
+                    bool wasInit = _isInitializing;
+                    _isInitializing = true;
+                    combo.ItemsSource = updatedOptions;
+                    combo.SelectedItem = updatedSelected;
+                    _isInitializing = wasInit;
+
+                    if (siteInfo is not null)
+                    {
+                        var (tr, sc, site) = siteInfo.Value;
+                        tr.BeginAnimation(TranslateTransform.XProperty, null);
+                        tr.X = 0.0;
+                        sc.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                        sc.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                        sc.ScaleX = 1.0;
+                        sc.ScaleY = 1.0;
+                        var fadeIn = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(150))
+                        {
+                            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+                        };
+                        Timeline.SetDesiredFrameRate(fadeIn, 120);
+                        site.BeginAnimation(OpacityProperty, fadeIn);
+                    }
+
+                    await System.Threading.Tasks.Task.Delay(115);
+                    isCompletingDelete = false;
+                    bool canDeleteAfter = _dlc.IsCustomSound(updatedSelected.Value);
+                    deleteBtn.IsEnabled = canDeleteAfter;
+                    deleteBtn.Activated = canDeleteAfter;
                 };
 
-                var editDoneBtn = new RButton
+                var contentHost = new Grid { ClipToBounds = true };
+                contentHost.Children.Add(dropBox);
+                contentHost.Children.Add(combo);
+                Grid.SetColumn(contentHost, 1);
+
+                var editBtn = new RButton
                 {
-                    Content = "Düzenle",
+                    Content = LocalizationService.Get("Voices.Edit"),
                     CompactLayout = true,
                     Height = 32,
                     Width = 64,
                     Padding = new Thickness(6, 2, 6, 2),
                     FontSize = 11.5,
-                    Activated = true
+                    Activated = isEditing
                 };
-                editDoneBtn.Click += (_, _) =>
+
+                int rowAnimVersion = 0;
+                void MorphRowToEditState(bool editing)
                 {
+                    int ver = ++rowAnimVersion;
+                    editBtn.Activated = editing;
+
+                    var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+                    var easeInOut = new CubicEase { EasingMode = EasingMode.EaseInOut };
+
+                    if (editing)
+                    {
+                        combo.Visibility = Visibility.Visible;
+                        combo.IsHitTestVisible = true;
+                        dropBox.IsHitTestVisible = false;
+
+                        var comboFade = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(210)) { EasingFunction = easeOut };
+                        Timeline.SetDesiredFrameRate(comboFade, 120);
+                        combo.BeginAnimation(OpacityProperty, comboFade);
+
+                        var dropFade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = easeOut };
+                        Timeline.SetDesiredFrameRate(dropFade, 120);
+                        dropFade.Completed += (_, _) =>
+                        {
+                            if (ver == rowAnimVersion)
+                                dropBox.Visibility = Visibility.Collapsed;
+                        };
+                        dropBox.BeginAnimation(OpacityProperty, dropFade);
+
+                        var widthAnim = new DoubleAnimation(42.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = easeOut };
+                        Timeline.SetDesiredFrameRate(widthAnim, 120);
+                        deleteWrapper.BeginAnimation(WidthProperty, widthAnim);
+
+                        var delFade = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(190)) { EasingFunction = easeOut };
+                        Timeline.SetDesiredFrameRate(delFade, 120);
+                        deleteBtn.BeginAnimation(OpacityProperty, delFade);
+
+                        var scaleAnim = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = easeOut };
+                        Timeline.SetDesiredFrameRate(scaleAnim, 120);
+                        deleteScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
+                        deleteScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+                    }
+                    else
+                    {
+                        dropBox.Visibility = Visibility.Visible;
+                        dropBox.IsHitTestVisible = true;
+                        combo.IsHitTestVisible = false;
+
+                        var dropFade = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(210)) { EasingFunction = easeOut };
+                        Timeline.SetDesiredFrameRate(dropFade, 120);
+                        dropBox.BeginAnimation(OpacityProperty, dropFade);
+
+                        var comboFade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = easeOut };
+                        Timeline.SetDesiredFrameRate(comboFade, 120);
+                        comboFade.Completed += (_, _) =>
+                        {
+                            if (ver == rowAnimVersion)
+                                combo.Visibility = Visibility.Collapsed;
+                        };
+                        combo.BeginAnimation(OpacityProperty, comboFade);
+
+                        var widthAnim = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(210)) { EasingFunction = easeInOut };
+                        Timeline.SetDesiredFrameRate(widthAnim, 120);
+                        deleteWrapper.BeginAnimation(WidthProperty, widthAnim);
+
+                        var delFade = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = easeOut };
+                        Timeline.SetDesiredFrameRate(delFade, 120);
+                        deleteBtn.BeginAnimation(OpacityProperty, delFade);
+
+                        var scaleAnim = new DoubleAnimation(0.65, TimeSpan.FromMilliseconds(210)) { EasingFunction = easeInOut };
+                        Timeline.SetDesiredFrameRate(scaleAnim, 120);
+                        deleteScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
+                        deleteScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+                    }
+                }
+
+                _voiceRowEditMorphs[def.Key] = MorphRowToEditState;
+
+                editBtn.Click += (_, _) =>
+                {
+                    if (string.Equals(_editingEventKey, def.Key, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _editingEventKey = null;
+                        MorphRowToEditState(false);
+                        return;
+                    }
+
                     var prevKey = _editingEventKey;
-                    _editingEventKey = null;
-                    var morph = !string.IsNullOrWhiteSpace(prevKey)
-                        ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { prevKey }
-                        : null;
-                    BuildVoiceRows(morphKeys: morph);
+                    _editingEventKey = def.Key;
+                    if (!string.IsNullOrWhiteSpace(prevKey) &&
+                        _voiceRowEditMorphs.TryGetValue(prevKey, out var closePrev))
+                    {
+                        closePrev(false);
+                    }
+
+                    MorphRowToEditState(true);
                 };
 
                 var actionsPanel = new StackPanel { Orientation = Orientation.Horizontal };
-                actionsPanel.Children.Add(deleteBtn);
-                actionsPanel.Children.Add(editDoneBtn);
+                actionsPanel.Children.Add(deleteWrapper);
+                actionsPanel.Children.Add(editBtn);
                 Grid.SetColumn(actionsPanel, 3);
 
-                rowGrid.Children.Add(label);
-                rowGrid.Children.Add(combo);
-                rowGrid.Children.Add(actionsPanel);
-            }
-            else if (_isImportMode)
-            {
-                var dropBox = CreateDropZone(def.Key);
-                Grid.SetColumn(dropBox, 1);
-
-                var editBtn = new RButton
+                if (animatedKeys is not null && animatedKeys.Contains(def.Key))
                 {
-                    Content = "Düzenle",
-                    CompactLayout = true,
-                    Height = 32,
-                    Width = 64,
-                    Padding = new Thickness(6, 2, 6, 2),
-                    FontSize = 11.5
-                };
-                editBtn.Click += (_, _) =>
-                {
-                    var morph = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { def.Key };
-                    if (!string.IsNullOrWhiteSpace(_editingEventKey))
-                        morph.Add(_editingEventKey);
-
-                    _editingEventKey = def.Key;
-                    BuildVoiceRows(morphKeys: morph);
-                };
-                Grid.SetColumn(editBtn, 3);
-
-                if (morphKeys is not null && morphKeys.Contains(def.Key))
-                {
-                    AnimateMorphReveal(dropBox);
-                }
-                else if (animatedKeys is not null && animatedKeys.Contains(def.Key))
-                {
-                    AnimateVoiceControlRoll(dropBox, rollIndex);
-                    AnimateVoiceControlRoll(editBtn, rollIndex);
+                    AnimateVoiceControlRoll(contentHost, rollIndex);
+                    AnimateVoiceControlRoll(actionsPanel, rollIndex);
                     rollIndex++;
                 }
 
                 rowGrid.Children.Add(label);
-                rowGrid.Children.Add(dropBox);
-                rowGrid.Children.Add(editBtn);
+                rowGrid.Children.Add(contentHost);
+                rowGrid.Children.Add(actionsPanel);
             }
             else
             {
@@ -869,7 +1116,7 @@ public partial class MainWindow : Window
 
                 var testBtn = new RButton
                 {
-                    Content = "Dene",
+                    Content = LocalizationService.Get("Voices.Test"),
                     CompactLayout = true,
                     Height = 32,
                     Width = 64,
@@ -894,7 +1141,7 @@ public partial class MainWindow : Window
                     if (!_audio.EnqueuePreviewSound(previewSettings, def.Key))
                     {
                         var expected = previewSettings.EventVoices.GetValueOrDefault(def.Key, "-");
-                        TxtDataPathInfo.Text = $"Ses bulunamadı: {expected} (Audio\\{previewSettings.ActivePackId})";
+                        TxtDataPathInfo.Text = LocalizationService.Format("Voices.SoundNotFound", expected, previewSettings.ActivePackId);
                     }
                     else
                     {
@@ -948,7 +1195,7 @@ public partial class MainWindow : Window
             AllowDrop = true,
             Background = Brushes.Transparent,
             Cursor = System.Windows.Input.Cursors.Hand,
-            ToolTip = "Tıklayın veya ses dosyasını (.wav, .mp3, .m4a, .wma) buraya sürükleyip bırakın"
+            ToolTip = LocalizationService.Get("Voices.DropTooltip")
         };
         zone.Children.Add(rect);
         zone.Children.Add(plus);
@@ -1107,8 +1354,8 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Bu Olay İçin Ses Seç",
-            Filter = "Ses Dosyaları (*.wav;*.mp3;*.m4a;*.wma)|*.wav;*.mp3;*.m4a;*.wma",
+            Title = LocalizationService.Get("Voices.PickTitle"),
+            Filter = LocalizationService.Get("Voices.PickFilter"),
             Multiselect = false
         };
 
@@ -1164,17 +1411,17 @@ public partial class MainWindow : Window
         switch (state)
         {
             case AudioPreviewState.Playing:
-                btn.Content = "Durdur";
+                btn.Content = LocalizationService.Get("Voices.Stop");
                 btn.AccentColor = Color.FromRgb(220, 53, 69);
                 btn.Activated = true;
                 break;
             case AudioPreviewState.Queued:
-                btn.Content = "Sırada";
+                btn.Content = LocalizationService.Get("Voices.Queued");
                 btn.AccentColor = Color.FromRgb(245, 158, 11);
                 btn.Activated = true;
                 break;
             default:
-                btn.Content = "Dene";
+                btn.Content = LocalizationService.Get("Voices.Test");
                 btn.Activated = false;
                 break;
         }
@@ -1358,7 +1605,7 @@ public partial class MainWindow : Window
     private async System.Threading.Tasks.Task LoadDlcCatalogAsync()
     {
         var skeletonCards = ShowDlcSkeletonCards();
-        TxtDlcStatus.Text = "Katalog yükleniyor...";
+        TxtDlcStatus.Text = LocalizationService.Get("Dlc.Loading");
         BtnRefreshDlc.IsEnabled = false;
 
         try
@@ -1372,11 +1619,11 @@ public partial class MainWindow : Window
             if (catalog.Count == 0)
             {
                 PanelDlcList.Children.Clear();
-                TxtDlcStatus.Text = "Katalogda henüz paket bulunamadı.";
+                TxtDlcStatus.Text = LocalizationService.Get("Dlc.Empty");
                 return;
             }
 
-            TxtDlcStatus.Text = $"{catalog.Count} ses paketi listelendi";
+            TxtDlcStatus.Text = LocalizationService.Format("Dlc.Listed", catalog.Count);
 
             var surfaceBg = (Brush)FindResource("SurfaceBgBrush");
             var borderRest = (Brush)FindResource("BorderRestBrush");
@@ -1415,23 +1662,35 @@ public partial class MainWindow : Window
                 });
                 Grid.SetColumn(info, 0);
 
-                bool isUpToDate = existing is not null && existing.Version == pack.Version;
+                _dlcManifests[pack.Id] = pack;
+                bool isIntegrityValid = existing is not null && _dlc.IsPackIntegrityValid(pack, existing);
+                bool isUpToDate = existing is not null && isIntegrityValid && existing.Version == pack.Version;
                 bool isCurrentlyActive = isUpToDate &&
                     string.Equals(_settings.ActivePackId, pack.Id, StringComparison.OrdinalIgnoreCase);
 
                 var actionBtn = new RButton
                 {
-                    Content = existing is null ? "İndir" : isUpToDate ? "Uygula" : "Güncelle",
+                    Content = existing is null
+                        ? LocalizationService.Get("Dlc.Download")
+                        : !isIntegrityValid
+                            ? LocalizationService.Get("Dlc.Redownload")
+                            : isUpToDate
+                                ? LocalizationService.Get("Dlc.Apply")
+                                : LocalizationService.Get("Dlc.Update"),
                     CompactLayout = true,
                     Height = 32,
-                    AccentColor = Color.FromRgb(16, 185, 129),
+                    AccentColor = existing is not null && !isIntegrityValid
+                        ? Color.FromRgb(245, 158, 11)
+                        : Color.FromRgb(16, 185, 129),
                     Activated = existing is not null && !isCurrentlyActive,
                     IsEnabled = !isCurrentlyActive,
                     Tag = pack.Id
                 };
                 actionBtn.Click += async (_, _) =>
                 {
-                    bool needsDownload = existing is null || existing.Version != pack.Version;
+                    bool needsDownload = existing is null ||
+                                         !_dlc.IsPackIntegrityValid(pack, existing) ||
+                                         existing.Version != pack.Version;
                     if (!needsDownload)
                     {
                         actionBtn.IsEnabled = false;
@@ -1445,7 +1704,7 @@ public partial class MainWindow : Window
                             var progress = new Progress<double>(p =>
                             {
                                 actionBtn.AnimateFillProgress(p / 100.0);
-                                TxtDlcStatus.Text = $"{pack.Name} indiriliyor... %{p:0}";
+                                TxtDlcStatus.Text = LocalizationService.Format("Dlc.Downloading", pack.Name, $"{p:0}");
                             });
                             await _dlc.DownloadAndInstallPackAsync(pack, progress);
                             existing = _storage.LoadInstalledPacks().FirstOrDefault(
@@ -1453,10 +1712,15 @@ public partial class MainWindow : Window
 
                             actionBtn.AnimateFillProgress(1.0, 90);
                             await System.Threading.Tasks.Task.Delay(120);
-                            actionBtn.Content = "Uygula";
+                            actionBtn.AccentColor = Color.FromRgb(16, 185, 129);
+                            actionBtn.Content = LocalizationService.Get("Dlc.Apply");
                             actionBtn.Activated = true;
                             actionBtn.SetProgressMode(false);
-                            TxtDlcStatus.Text = $"{pack.Name} indirildi.";
+                            TxtDlcStatus.Text = LocalizationService.Format("Dlc.Downloaded", pack.Name);
+                            if (string.Equals(_settings.ActivePackId, pack.Id, StringComparison.OrdinalIgnoreCase))
+                            {
+                                RefreshVoiceTab();
+                            }
                             await System.Threading.Tasks.Task.Delay(250);
                         }
 
@@ -1507,7 +1771,7 @@ public partial class MainWindow : Window
                         {
                             actionBtn.SetProgressMode(false);
                         }
-                        TxtDlcStatus.Text = $"İndirme hatası: {ex.Message}";
+                        TxtDlcStatus.Text = LocalizationService.Format("Dlc.DownloadError", ex.Message);
                     }
                     finally
                     {
@@ -1570,7 +1834,7 @@ public partial class MainWindow : Window
         catch
         {
             PanelDlcList.Children.Clear();
-            TxtDlcStatus.Text = "Katalog alınamadı (çevrimdışı veya repo henüz hazır değil).";
+            TxtDlcStatus.Text = LocalizationService.Get("Dlc.FetchError");
         }
         finally
         {
@@ -1584,6 +1848,7 @@ public partial class MainWindow : Window
 
     private void RefreshDlcActionButtons()
     {
+        var installed = _storage.LoadInstalledPacks();
         foreach (var child in PanelDlcList.Children)
         {
             if (child is not Border { Child: Grid cardGrid })
@@ -1594,7 +1859,21 @@ public partial class MainWindow : Window
                 if (element is not RButton { Tag: string packId } btn)
                     continue;
 
-                bool isApplyBtn = string.Equals(btn.Content?.ToString(), "Uygula", StringComparison.OrdinalIgnoreCase);
+                if (_dlcManifests.TryGetValue(packId, out var manifest))
+                {
+                    var existing = installed.FirstOrDefault(
+                        p => string.Equals(p.Id, packId, StringComparison.OrdinalIgnoreCase));
+                    if (existing is not null && !_dlc.IsPackIntegrityValid(manifest, existing))
+                    {
+                        btn.Content = LocalizationService.Get("Dlc.Redownload");
+                        btn.AccentColor = Color.FromRgb(245, 158, 11);
+                        btn.Activated = true;
+                        btn.IsEnabled = true;
+                        continue;
+                    }
+                }
+
+                bool isApplyBtn = string.Equals(btn.Content?.ToString(), LocalizationService.Get("Dlc.Apply"), StringComparison.OrdinalIgnoreCase);
                 bool isCurrentlyActive = isApplyBtn &&
                     string.Equals(_settings.ActivePackId, packId, StringComparison.OrdinalIgnoreCase);
 
@@ -1673,7 +1952,7 @@ public partial class MainWindow : Window
     private IEnumerable<VoiceEventRow> GetVisibleVoiceDefinitions() =>
         _hasBattery
             ? VoiceEventDefinitions
-            : VoiceEventDefinitions.Where(d => d.Group != "Laptop Batarya");
+            : VoiceEventDefinitions.Where(d => d.Group != "Group.Battery");
 
     private HashSet<string> GetChangedVoiceKeys(
         IReadOnlyDictionary<string, string> previousVoices,
@@ -1832,13 +2111,13 @@ public partial class MainWindow : Window
         button.Activated = !button.Activated;
 
         if (button == BtnStartupNet)
-            button.AnimatePowerPassThrough();
+            button.AnimateSunrise();
         else if (button == BtnNetMonitor)
             button.AnimateWifiWave();
         else if (button == BtnScreenLock)
             button.AnimateLockToggle();
         else if (button == BtnShutdownFarewell)
-            button.AnimateCrossDraw();
+            button.AnimatePowerPassThrough();
         else if (button == BtnBatteryStartupLow)
             button.AnimateBatteryFill();
         else if (button == BtnBatteryLow)
@@ -1870,6 +2149,75 @@ public partial class MainWindow : Window
     private void ChkAutoUpdate_Changed(object sender, RoutedEventArgs e)
     {
         SaveCurrentSettings();
+    }
+
+    private void LangTrackGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateLanguageSegmentedControl(animate: false);
+    }
+
+    private void LangSegment_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing || sender is not Button { Tag: string code })
+            return;
+
+        if (string.Equals(code, LocalizationService.CurrentLanguage, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        LocalizationService.SetLanguage(code);
+        _settings.Language = code;
+        _storage.SaveSettings(_settings);
+        UpdateLanguageSegmentedControl(animate: true);
+        ApplyLocalizedStrings();
+        RefreshVoiceTab();
+        if (_dlcLoadedOnce)
+            _ = LoadDlcCatalogAsync();
+    }
+
+    private void UpdateLanguageSegmentedControl(bool animate)
+    {
+        int index = LocalizationService.CurrentLanguage switch
+        {
+            LocalizationService.Turkish => 0,
+            LocalizationService.English => 1,
+            LocalizationService.German => 2,
+            _ => 1
+        };
+
+        var activeBrush = new SolidColorBrush(Color.FromRgb(244, 244, 246));
+        var mutedBrush = new SolidColorBrush(Color.FromRgb(156, 163, 175));
+        activeBrush.Freeze();
+        mutedBrush.Freeze();
+
+        Button[] buttons = [BtnLangTr, BtnLangEn, BtnLangDe];
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            bool selected = i == index;
+            buttons[i].Foreground = selected ? activeBrush : mutedBrush;
+            buttons[i].FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+
+        double totalWidth = LangTrackGrid.ActualWidth > 0 ? LangTrackGrid.ActualWidth : LangTrackGrid.Width;
+        if (double.IsNaN(totalWidth) || totalWidth <= 0)
+            totalWidth = 228;
+
+        double segmentWidth = totalWidth / 3.0;
+        LangPillIndicator.Width = segmentWidth;
+        double targetX = index * segmentWidth;
+
+        if (!animate || !IsVisible)
+        {
+            LangPillTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+            LangPillTranslate.X = targetX;
+            return;
+        }
+
+        var slideAnim = new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(220))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        Timeline.SetDesiredFrameRate(slideAnim, 120);
+        LangPillTranslate.BeginAnimation(TranslateTransform.XProperty, slideAnim);
     }
 
     private void BtnMoreSettings_Click(object sender, RoutedEventArgs e)

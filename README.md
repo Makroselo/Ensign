@@ -1,55 +1,58 @@
 # Ensign
 
-Subnautica temalı, sistem olaylarını (açılış, internet bağlantısı, ekran kilidi, kapanış, batarya ve şarj durumu) algılayarak yapay zeka sesleriyle bildiren Windows masaüstü asistanı.
+**English** | [Türkçe](README.tr.md) | [Deutsch](README.de.md)
+
+A Subnautica-themed Windows desktop assistant that monitors system events (startup, internet connectivity, screen lock, shutdown, battery, and power state) and announces them using AI voice lines.
 
 ---
 
-## Özellikler
+## Features
 
-- **Sistem ve Ağ İzleme:** Açılışta internet kontrolü, ağ olayları + hızlı paralel ping ile anlık bağlantı kopma/gelme algılama, ekran kilidi (`Win+L` ve otomatik kilitlenme) ve bilgisayar/oturum kapanışında veda sesleri.
-- **Güç ve Batarya Bildirimleri:** Şarj kablosu takma/çıkarma, erken fişten çekme ve ayarlanabilir düşük pil eşiği (`%10 – %95`) uyarıları. *(Bataryası bulunmayan masaüstü bilgisayarlarda pil ayarları otomatik gizlenir.)*
-- **DLC Ses Paketleri ve Hazır Taslaklar:** Uygulama boyutunu küçük tutmak için ses paketleri harici olarak [Ensign-Packs](https://github.com/Makroselo/Ensign-Packs) deposundan indirilir. İlk açılışta varsayılan **Cyclops** paketi otomatik kurulur. Hazır taslak veya DLC paketi seçildiğinde değişiklikler önizlenir ve **Kaydet** ile uygulanır.
-- **Özel Ses Ekleme (Sürükle & Bırak):** `.mp3`, `.wav`, `.m4a` ve `.wma` dosyalarını doğrudan ilgili olay kutusuna sürükleyip bırakabilir veya tıklayarak seçebilirsiniz.
-- **Sistem Tepsisinde Sessiz Çalışma:** Başlangıçta sağ altta sistem tepsisinde açılır; kapatıldığında veya küçültüldüğünde tepsiye gizlenir.
-- **Tek Örnek & Otomatik Güncelleme:** Uygulama aynı anda birden fazla kez açılmaz (açık pencereyi öne getirir) ve GitHub Releases üzerinden yeni sürümleri otomatik denetler.
+- **System & Network Monitoring:** Startup internet check, fast parallel ping + OS network event detection for instant online/offline alerts, screen lock (`Win+L` and auto-lock), and farewell audio on system/session shutdown.
+- **Power & Battery Alerts:** Charger plug/unplug notifications, early unplug alerts, and a configurable low-battery threshold (`10% – 95%`). *(Battery settings are automatically hidden on desktop PCs without a battery.)*
+- **DLC Sound Packs & Presets:** Sound packs are downloaded externally from [Ensign-Packs](https://github.com/Makroselo/Ensign-Packs) to keep the executable lightweight. The default **Cyclops** pack is installed automatically on first launch, and the DLC screen verifies file integrity with a **Re-download** option if any pack files are missing.
+- **Custom Sounds (Drag & Drop):** Drag and drop `.mp3`, `.wav`, `.m4a`, or `.wma` files directly onto any event slot, or click to browse. Use **Edit** per event to switch between custom sounds or hold-to-delete them.
+- **Multi-Language Support:** Automatically detects your Windows language on first launch and supports instant switching between **Türkçe**, **English**, and **Deutsch** in the extra settings panel.
+- **Silent System Tray Mode:** Runs quietly in the Windows system tray and minimizes to the tray when closed or minimized.
+- **Single Instance & Auto-Updater:** Prevents duplicate instances (brings the existing window to front) and checks GitHub Releases for updates automatically.
 
 ---
 
-## Ekran Görüntüleri
+## Screenshots
 
-| Ayarlar | Ses Tercihleri |
+| Settings | Voice Preferences |
 | :---: | :---: |
-| ![Ayarlar](docs/screenshots/settings.png) | ![Ses Tercihleri](docs/screenshots/voices.jpg) |
+| ![Settings](docs/screenshots/settings.png) | ![Voice Preferences](docs/screenshots/voices.jpg) |
 
-| Özel Ses Ekleme | DLC Paketleri |
+| Add Custom Sound | DLC Packs |
 | :---: | :---: |
-| ![Ses Ekleme](docs/screenshots/add-sound.jpg) | ![DLC Paketleri](docs/screenshots/dlc.png) |
+| ![Add Sound](docs/screenshots/add-sound.jpg) | ![DLC Packs](docs/screenshots/dlc.png) |
 
 ---
 
-## İndirme ve Kurulum
+## Download & Installation
 
-[Releases](https://github.com/Makroselo/Ensign/releases/latest) sayfasından sisteminize uygun tek-dosya sürümü indirebilirsiniz:
+Download the single-file build that fits your system from the [Releases](https://github.com/Makroselo/Ensign/releases/latest) page:
 
-- **`Ensign.exe` (Hafif Sürüm):** Bilgisayarınızda [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) kuruluysa bunu indirin.
-- **`Ensign-Standalone.exe` (Tek Başına Çalışan):** Ek kurulum gerektirmez, doğrudan çalışır.
+- **`Ensign.exe` (Lightweight):** Recommended if [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) is already installed.
+- **`Ensign-Standalone.exe` (Self-Contained):** Runs out of the box with no runtime installation required.
 
-> **Not:** İndirilen ses paketleri ve ayarlar `%LocalAppData%\Ensign\` klasöründe saklanır.
+> **Note:** Downloaded sound packs and settings are stored in `%LocalAppData%\Ensign\`.
 
 ---
 
-## Derleme (Geliştiriciler İçin)
+## Building from Source
 
-Gereksinim: **.NET 10 SDK** (Windows)
+Requirement: **.NET 10 SDK** (Windows)
 
 ```powershell
 dotnet build Ensign.slnx -c Release
 ```
 
-## Teşekkür
+## Acknowledgements
 
-Arayüz tasarımı, özel buton stili (`RButton`) ve koyu tema yaklaşımı [G-Helper](https://github.com/seerge/g-helper) projesinden esinlenilmiştir.
+The UI design, custom `RButton` control style, and dark theme approach are inspired by [G-Helper](https://github.com/seerge/g-helper).
 
-## Lisans
+## License
 
-Bu proje [MIT Lisansı](LICENSE.txt) ile lisanslanmıştır.
+This project is licensed under the [MIT License](LICENSE.txt).

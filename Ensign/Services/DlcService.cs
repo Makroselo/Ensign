@@ -185,6 +185,60 @@ public sealed class DlcService
                Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories).Any(IsSupportedAudioFile);
     }
 
+    public bool IsPackIntegrityValid(SoundPackManifest pack, InstalledPackInfo? installed = null)
+    {
+        if (!HasPackAudioFiles(pack.Id))
+            return false;
+
+        var defaultMappings = pack.DefaultMappings.Count > 0
+            ? pack.DefaultMappings
+            : installed?.DefaultMappings;
+        var extraSounds = pack.ExtraEventSounds.Count > 0
+            ? pack.ExtraEventSounds
+            : installed?.ExtraEventSounds;
+
+        var expectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (defaultMappings is not null)
+        {
+            foreach (var file in defaultMappings.Values)
+            {
+                if (!string.IsNullOrWhiteSpace(file) && file != "-")
+                    expectedFiles.Add(file);
+            }
+        }
+
+        if (extraSounds is not null)
+        {
+            foreach (var list in extraSounds.Values)
+            {
+                foreach (var file in list)
+                {
+                    if (!string.IsNullOrWhiteSpace(file) && file != "-")
+                        expectedFiles.Add(file);
+                }
+            }
+        }
+
+        var packDir = _storage.GetPackAudioDirectory(pack.Id);
+        foreach (var expected in expectedFiles)
+        {
+            var normalized = expected.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+            var candidateInPack = Path.Combine(packDir, normalized);
+            var candidateInRoot = Path.Combine(_storage.AudioRootPath, normalized);
+
+            string? resolved = File.Exists(candidateInPack)
+                ? candidateInPack
+                : File.Exists(candidateInRoot)
+                    ? candidateInRoot
+                    : null;
+
+            if (resolved is null || new FileInfo(resolved).Length == 0)
+                return false;
+        }
+
+        return true;
+    }
+
     public async Task<bool> EnsureDefaultPackAsync(
         IProgress<double>? progress = null,
         CancellationToken ct = default)
@@ -311,7 +365,7 @@ public sealed class DlcService
     {
         var presets = new List<PresetOption>
         {
-            new(PresetIds.Cyclops, "Cyclops (Varsayılan)", AppSettings.CreateDefaultVoices())
+            new(PresetIds.Cyclops, LocalizationService.Get("Preset.CyclopsDefault"), AppSettings.CreateDefaultVoices())
         };
 
         foreach (var pack in _storage.LoadInstalledPacks())
@@ -327,7 +381,7 @@ public sealed class DlcService
             presets.Add(new PresetOption(pack.Id, pack.Name, mappings));
         }
 
-        presets.Add(new PresetOption(PresetIds.Custom, "Özel (Custom)", null));
+        presets.Add(new PresetOption(PresetIds.Custom, LocalizationService.Get("Preset.Custom"), null));
         return presets;
     }
 }

@@ -17,6 +17,8 @@ public sealed class TrayService : IDisposable
     private const int DwmwcpRound = 2;
 
     private readonly NotifyIcon _notifyIcon;
+    private readonly ToolStripMenuItem _showItem;
+    private readonly ToolStripMenuItem _exitItem;
 
     public event Action? ShowRequested;
     public event Action? ExitRequested;
@@ -32,23 +34,23 @@ public sealed class TrayService : IDisposable
         };
         menu.HandleCreated += (_, _) => ApplyMenuWindowStyle(menu);
 
-        var showItem = new ToolStripMenuItem("Göster")
+        _showItem = new ToolStripMenuItem(LocalizationService.Get("Tray.Show"))
         {
             ForeColor = Color.FromArgb(243, 244, 246),
             Padding = new Padding(10, 5, 18, 5)
         };
-        showItem.Click += (_, _) => ShowRequested?.Invoke();
+        _showItem.Click += (_, _) => ShowRequested?.Invoke();
 
-        var exitItem = new ToolStripMenuItem("Çıkış")
+        _exitItem = new ToolStripMenuItem(LocalizationService.Get("Tray.Exit"))
         {
             ForeColor = Color.FromArgb(243, 244, 246),
             Padding = new Padding(10, 5, 18, 5)
         };
-        exitItem.Click += (_, _) => ExitRequested?.Invoke();
+        _exitItem.Click += (_, _) => ExitRequested?.Invoke();
 
-        menu.Items.Add(showItem);
+        menu.Items.Add(_showItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(exitItem);
+        menu.Items.Add(_exitItem);
 
         _notifyIcon = new NotifyIcon
         {
@@ -104,6 +106,12 @@ public sealed class TrayService : IDisposable
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    public void RefreshLanguage()
+    {
+        _showItem.Text = LocalizationService.Get("Tray.Show");
+        _exitItem.Text = LocalizationService.Get("Tray.Exit");
+    }
 
     public void Dispose()
     {

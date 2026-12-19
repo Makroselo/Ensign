@@ -78,7 +78,8 @@
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center" />
                             </Border>
-                            <TextBlock Text="Sistem &amp; Bağlantı"
+                            <TextBlock x:Name="TxtSystemSectionTitle"
+                                       Text="Sistem &amp; Bağlantı"
                                        FontSize="13"
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center" />
@@ -102,7 +103,7 @@
                         <controls:RButton x:Name="BtnStartupNet"
                                           Content="Açılış"
                                           IconGlyph="&#xE7E8;"
-                                          UseAnimatedPowerIcon="True"
+                                          UseAnimatedSunriseIcon="True"
                                           AccentColor="#00A8FF"
                                           Activated="True"
                                           BorderRadius="8"
@@ -131,7 +132,7 @@
                         <controls:RButton x:Name="BtnShutdownFarewell"
                                           Content="Veda"
                                           IconGlyph="&#xE8BB;"
-                                          UseAnimatedCrossIcon="True"
+                                          UseAnimatedPowerIcon="True"
                                           AccentColor="#DC3545"
                                           Activated="True"
                                           BorderRadius="8"
@@ -167,7 +168,8 @@
                                                HorizontalAlignment="Center"
                                                VerticalAlignment="Center" />
                                 </Border>
-                                <TextBlock Text="Güç &amp; Batarya"
+                                <TextBlock x:Name="TxtPowerSectionTitle"
+                                           Text="Güç &amp; Batarya"
                                            FontSize="13"
                                            FontWeight="SemiBold"
                                            VerticalAlignment="Center" />
@@ -231,6 +233,7 @@
                                 <ColumnDefinition Width="48" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0"
+                                       x:Name="TxtBatteryThresholdLabel"
                                        Text="Düşük Pil Eşiği"
                                        FontSize="12"
                                        Foreground="{StaticResource TextSecondaryBrush}"
@@ -274,26 +277,102 @@
                         BorderThickness="1"
                         CornerRadius="10"
                         Padding="12,9">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <CheckBox Grid.Column="0"
-                                  x:Name="ChkRunAtStartup"
-                                  Content="Windows Başlangıçta Çalıştır"
-                                  HorizontalAlignment="Left"
-                                  VerticalAlignment="Center"
-                                  Checked="ChkRunAtStartup_Changed"
-                                  Unchecked="ChkRunAtStartup_Changed" />
-                        <CheckBox Grid.Column="1"
-                                  x:Name="ChkAutoUpdate"
-                                  Content="Otomatik Güncelleştir"
-                                  HorizontalAlignment="Left"
-                                  VerticalAlignment="Center"
-                                  Checked="ChkAutoUpdate_Changed"
-                                  Unchecked="ChkAutoUpdate_Changed" />
-                    </Grid>
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <CheckBox Grid.Column="0"
+                                      x:Name="ChkRunAtStartup"
+                                      Content="Windows Başlangıçta Çalıştır"
+                                      HorizontalAlignment="Left"
+                                      VerticalAlignment="Center"
+                                      Checked="ChkRunAtStartup_Changed"
+                                      Unchecked="ChkRunAtStartup_Changed" />
+                            <CheckBox Grid.Column="1"
+                                      x:Name="ChkAutoUpdate"
+                                      Content="Otomatik Güncelleştir"
+                                      HorizontalAlignment="Left"
+                                      VerticalAlignment="Center"
+                                      Checked="ChkAutoUpdate_Changed"
+                                      Unchecked="ChkAutoUpdate_Changed" />
+                        </Grid>
+
+                        <Rectangle Height="1"
+                                   Fill="#2F2F34"
+                                   Margin="0,8,0,8" />
+
+                        <Border Background="#1A1A1D"
+                                BorderBrush="#323238"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="3"
+                                Height="30">
+                            <Grid x:Name="LangTrackGrid"
+                                  SizeChanged="LangTrackGrid_SizeChanged">
+                                    <Border x:Name="LangPillIndicator"
+                                            Width="76"
+                                            HorizontalAlignment="Left"
+                                            Background="#2D2D34"
+                                            BorderBrush="#45454E"
+                                            BorderThickness="1"
+                                            CornerRadius="11"
+                                            IsHitTestVisible="False">
+                                        <Border.RenderTransform>
+                                            <TranslateTransform x:Name="LangPillTranslate" X="0" />
+                                        </Border.RenderTransform>
+                                    </Border>
+                                    <UniformGrid Columns="3">
+                                        <Button x:Name="BtnLangTr"
+                                                Content="Türkçe"
+                                                Tag="tr"
+                                                Cursor="Hand"
+                                                FontSize="11.5"
+                                                FocusVisualStyle="{x:Null}"
+                                                Click="LangSegment_Click">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="Transparent" CornerRadius="11">
+                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                        <Button x:Name="BtnLangEn"
+                                                Content="English"
+                                                Tag="en"
+                                                Cursor="Hand"
+                                                FontSize="11.5"
+                                                FocusVisualStyle="{x:Null}"
+                                                Click="LangSegment_Click">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="Transparent" CornerRadius="11">
+                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                        <Button x:Name="BtnLangDe"
+                                                Content="Deutsch"
+                                                Tag="de"
+                                                Cursor="Hand"
+                                                FontSize="11.5"
+                                                FocusVisualStyle="{x:Null}"
+                                                Click="LangSegment_Click">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="Transparent" CornerRadius="11">
+                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                    </UniformGrid>
+                                </Grid>
+                        </Border>
+                    </StackPanel>
                 </Border>
             </Grid>
 
@@ -364,6 +443,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0"
+                           x:Name="TxtActivePackLabel"
                            Text="Hazır Taslak:"
                            FontSize="12.5"
                            Foreground="{StaticResource TextSecondaryBrush}"

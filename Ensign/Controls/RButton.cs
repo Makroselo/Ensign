@@ -27,8 +27,16 @@ public class RButton : Button
     private QuadraticBezierSegment? _powerArcBottom;
     private System.Windows.Shapes.Path? _crossStroke1;
     private System.Windows.Shapes.Path? _crossStroke2;
+    private RotateTransform? _trashLidRotate;
+    private TranslateTransform? _trashLidTranslate;
+    private ScaleTransform? _trashBinScale;
+    private RotateTransform? _trashBinRotate;
+    private TranslateTransform? _sunriseSunTranslate;
+    private FrameworkElement? _sunriseRays;
+    private ScaleTransform? _sunriseRaysScale;
     private bool _holdTriggered;
     private bool _isHolding;
+    private bool _playingConfirmedReset;
     private int _holdGeneration;
 
     static RButton()
@@ -194,6 +202,32 @@ public class RButton : Button
         set => SetValue(UseAnimatedCrossIconProperty, value);
     }
 
+    public static readonly DependencyProperty UseAnimatedTrashIconProperty =
+        DependencyProperty.Register(
+            nameof(UseAnimatedTrashIcon),
+            typeof(bool),
+            typeof(RButton),
+            new PropertyMetadata(false));
+
+    public bool UseAnimatedTrashIcon
+    {
+        get => (bool)GetValue(UseAnimatedTrashIconProperty);
+        set => SetValue(UseAnimatedTrashIconProperty, value);
+    }
+
+    public static readonly DependencyProperty UseAnimatedSunriseIconProperty =
+        DependencyProperty.Register(
+            nameof(UseAnimatedSunriseIcon),
+            typeof(bool),
+            typeof(RButton),
+            new PropertyMetadata(false));
+
+    public bool UseAnimatedSunriseIcon
+    {
+        get => (bool)GetValue(UseAnimatedSunriseIconProperty);
+        set => SetValue(UseAnimatedSunriseIconProperty, value);
+    }
+
     public static readonly DependencyProperty HoldDurationMsProperty =
         DependencyProperty.Register(
             nameof(HoldDurationMs),
@@ -208,6 +242,7 @@ public class RButton : Button
     }
 
     public event RoutedEventHandler? HoldConfirmed;
+    public event Action<double>? FillProgressChanged;
 
     public override void OnApplyTemplate()
     {
@@ -226,6 +261,13 @@ public class RButton : Button
         _powerArcBottom = GetTemplateChild("PowerArcBottom") as QuadraticBezierSegment;
         _crossStroke1 = GetTemplateChild("CrossStroke1") as System.Windows.Shapes.Path;
         _crossStroke2 = GetTemplateChild("CrossStroke2") as System.Windows.Shapes.Path;
+        _trashLidRotate = GetTemplateChild("TrashLidRotate") as RotateTransform;
+        _trashLidTranslate = GetTemplateChild("TrashLidTranslate") as TranslateTransform;
+        _trashBinScale = GetTemplateChild("TrashBinScale") as ScaleTransform;
+        _trashBinRotate = GetTemplateChild("TrashBinRotate") as RotateTransform;
+        _sunriseSunTranslate = GetTemplateChild("SunriseSunTranslate") as TranslateTransform;
+        _sunriseRays = GetTemplateChild("SunriseRays") as FrameworkElement;
+        _sunriseRaysScale = GetTemplateChild("SunriseRaysScale") as ScaleTransform;
         UpdateFillBrush();
     }
 
@@ -470,6 +512,39 @@ public class RButton : Button
         _powerArcTranslate.BeginAnimation(TranslateTransform.YProperty, arcYAnim);
     }
 
+    public void AnimateSunrise(int durationMs = 460)
+    {
+        if (!UseAnimatedSunriseIcon ||
+            _sunriseSunTranslate is null ||
+            _sunriseRays is null ||
+            _sunriseRaysScale is null)
+            return;
+
+        var sunY = new DoubleAnimationUsingKeyFrames();
+        sunY.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        sunY.KeyFrames.Add(new EasingDoubleKeyFrame(4.2, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.28)), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+        sunY.KeyFrames.Add(new EasingDoubleKeyFrame(-1.2, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.72)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        sunY.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        Timeline.SetDesiredFrameRate(sunY, 120);
+        _sunriseSunTranslate.BeginAnimation(TranslateTransform.YProperty, sunY);
+
+        var raysScale = new DoubleAnimationUsingKeyFrames();
+        raysScale.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        raysScale.KeyFrames.Add(new EasingDoubleKeyFrame(0.55, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.28)), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+        raysScale.KeyFrames.Add(new EasingDoubleKeyFrame(1.18, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.72)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        raysScale.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        Timeline.SetDesiredFrameRate(raysScale, 120);
+        _sunriseRaysScale.BeginAnimation(ScaleTransform.ScaleXProperty, raysScale);
+        _sunriseRaysScale.BeginAnimation(ScaleTransform.ScaleYProperty, raysScale);
+
+        var raysOpacity = new DoubleAnimationUsingKeyFrames();
+        raysOpacity.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        raysOpacity.KeyFrames.Add(new EasingDoubleKeyFrame(0.20, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.28))));
+        raysOpacity.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.75)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        Timeline.SetDesiredFrameRate(raysOpacity, 120);
+        _sunriseRays.BeginAnimation(OpacityProperty, raysOpacity);
+    }
+
     public void AnimateLockToggle(int durationMs = 420)
     {
         var glyph = CompactLayout ? _leftGlyph : _topGlyph;
@@ -662,10 +737,16 @@ public class RButton : Button
         e.Handled = true;
         _holdTriggered = false;
         _isHolding = true;
+        _playingConfirmedReset = false;
         int gen = ++_holdGeneration;
         Focus();
         CaptureMouse();
 
+        if (_fillBorder is not null)
+        {
+            _fillBorder.BeginAnimation(OpacityProperty, null);
+            _fillBorder.Opacity = 1.0;
+        }
         BeginAnimation(FillProgressProperty, null);
         FillProgress = 0.0;
 
@@ -684,8 +765,21 @@ public class RButton : Button
             _isHolding = false;
             if (IsMouseCaptured)
                 ReleaseMouseCapture();
-            BeginAnimation(FillProgressProperty, null);
-            FillProgress = 0.0;
+
+            if (UseAnimatedTrashIcon &&
+                _trashLidRotate is not null &&
+                _trashLidTranslate is not null &&
+                _trashBinScale is not null &&
+                _trashBinRotate is not null)
+            {
+                PlayConfirmedTrashResetAnimation();
+            }
+            else
+            {
+                BeginAnimation(FillProgressProperty, null);
+                FillProgress = 0.0;
+            }
+
             HoldConfirmed?.Invoke(this, new RoutedEventArgs(ClickEvent, this));
         };
         BeginAnimation(FillProgressProperty, anim);
@@ -749,10 +843,13 @@ public class RButton : Button
 
     private void UpdateFillBrush()
     {
+        double p = Math.Clamp(FillProgress, 0.0, 1.0);
+        UpdateTrashIconProgress(p);
+        FillProgressChanged?.Invoke(p);
+
         if (_fillBorder is null)
             return;
 
-        double p = Math.Clamp(FillProgress, 0.0, 1.0);
         if (p <= 0.001)
         {
             _fillBorder.Background = Brushes.Transparent;
@@ -773,5 +870,132 @@ public class RButton : Button
         brush.GradientStops.Add(new GradientStop(Colors.Transparent, p));
         brush.GradientStops.Add(new GradientStop(Colors.Transparent, 1.0));
         _fillBorder.Background = brush;
+    }
+
+    private void UpdateTrashIconProgress(double p)
+    {
+        if (_playingConfirmedReset ||
+            !UseAnimatedTrashIcon ||
+            _trashLidRotate is null ||
+            _trashLidTranslate is null ||
+            _trashBinScale is null ||
+            _trashBinRotate is null)
+            return;
+
+        if (p <= 0.001)
+        {
+            _trashLidRotate.Angle = 0.0;
+            _trashLidTranslate.X = 0.0;
+            _trashLidTranslate.Y = 0.0;
+            _trashBinScale.ScaleX = 1.0;
+            _trashBinScale.ScaleY = 1.0;
+            _trashBinRotate.Angle = 0.0;
+            return;
+        }
+
+        double openEase = Math.Sin(p * Math.PI * 0.5);
+        double pulse = Math.Sin(p * Math.PI);
+
+        _trashLidRotate.Angle = 32.0 * openEase;
+        _trashLidTranslate.X = 0.4 * openEase;
+        _trashLidTranslate.Y = -1.4 * openEase;
+
+        _trashBinScale.ScaleX = 1.0 + (0.06 * pulse);
+        _trashBinScale.ScaleY = 1.0 + (0.06 * pulse);
+        _trashBinRotate.Angle = -3.0 * pulse;
+    }
+
+    private void PlayConfirmedTrashResetAnimation()
+    {
+        if (_trashLidRotate is null ||
+            _trashLidTranslate is null ||
+            _trashBinScale is null ||
+            _trashBinRotate is null)
+            return;
+
+        _playingConfirmedReset = true;
+
+        if (_fillBorder is not null)
+        {
+            var fadeFill = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            };
+            Timeline.SetDesiredFrameRate(fadeFill, 120);
+            _fillBorder.BeginAnimation(OpacityProperty, fadeFill);
+        }
+
+        var lidAngle = new DoubleAnimationUsingKeyFrames();
+        lidAngle.KeyFrames.Add(new EasingDoubleKeyFrame(32.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        lidAngle.KeyFrames.Add(new EasingDoubleKeyFrame(-5.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(110)), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+        lidAngle.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(230)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        Timeline.SetDesiredFrameRate(lidAngle, 120);
+        _trashLidRotate.BeginAnimation(RotateTransform.AngleProperty, lidAngle);
+
+        var lidY = new DoubleAnimationUsingKeyFrames();
+        lidY.KeyFrames.Add(new EasingDoubleKeyFrame(-1.4, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        lidY.KeyFrames.Add(new EasingDoubleKeyFrame(0.3, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(110)), new QuadraticEase { EasingMode = EasingMode.EaseIn }));
+        lidY.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(230)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        Timeline.SetDesiredFrameRate(lidY, 120);
+        _trashLidTranslate.BeginAnimation(TranslateTransform.YProperty, lidY);
+
+        var lidX = new DoubleAnimation(0.4, 0.0, TimeSpan.FromMilliseconds(110))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+        };
+        Timeline.SetDesiredFrameRate(lidX, 120);
+        _trashLidTranslate.BeginAnimation(TranslateTransform.XProperty, lidX);
+
+        var binScaleX = new DoubleAnimationUsingKeyFrames();
+        binScaleX.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        binScaleX.KeyFrames.Add(new EasingDoubleKeyFrame(1.08, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(105)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        binScaleX.KeyFrames.Add(new EasingDoubleKeyFrame(0.97, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(175)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        binScaleX.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(240)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        Timeline.SetDesiredFrameRate(binScaleX, 120);
+        _trashBinScale.BeginAnimation(ScaleTransform.ScaleXProperty, binScaleX);
+
+        var binScaleY = new DoubleAnimationUsingKeyFrames();
+        binScaleY.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        binScaleY.KeyFrames.Add(new EasingDoubleKeyFrame(0.86, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(105)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        binScaleY.KeyFrames.Add(new EasingDoubleKeyFrame(1.05, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(175)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        binScaleY.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(240)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        Timeline.SetDesiredFrameRate(binScaleY, 120);
+
+        var binRotate = new DoubleAnimationUsingKeyFrames();
+        binRotate.KeyFrames.Add(new EasingDoubleKeyFrame(-3.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        binRotate.KeyFrames.Add(new EasingDoubleKeyFrame(1.5, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(125)), new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+        binRotate.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(240)), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+        Timeline.SetDesiredFrameRate(binRotate, 120);
+        _trashBinRotate.BeginAnimation(RotateTransform.AngleProperty, binRotate);
+
+        binScaleY.Completed += (_, _) =>
+        {
+            if (!_playingConfirmedReset)
+                return;
+
+            _playingConfirmedReset = false;
+            _trashLidRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+            _trashLidRotate.Angle = 0.0;
+            _trashLidTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+            _trashLidTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+            _trashLidTranslate.X = 0.0;
+            _trashLidTranslate.Y = 0.0;
+            _trashBinScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            _trashBinScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            _trashBinScale.ScaleX = 1.0;
+            _trashBinScale.ScaleY = 1.0;
+            _trashBinRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+            _trashBinRotate.Angle = 0.0;
+
+            if (_fillBorder is not null)
+            {
+                _fillBorder.BeginAnimation(OpacityProperty, null);
+                _fillBorder.Opacity = 1.0;
+            }
+
+            BeginAnimation(FillProgressProperty, null);
+            FillProgress = 0.0;
+        };
+        _trashBinScale.BeginAnimation(ScaleTransform.ScaleYProperty, binScaleY);
     }
 }

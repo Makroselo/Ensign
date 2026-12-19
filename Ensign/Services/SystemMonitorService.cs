@@ -32,6 +32,15 @@ public sealed class SystemMonitorService : IDisposable
 
     private Task? _pollTask;
 
+    public bool IsOnline => _isOnline;
+
+    public string GetCurrentPowerLabel() =>
+        !_hasBattery
+            ? LocalizationService.Get("Power.DesktopAc")
+            : _isPluggedIn
+                ? LocalizationService.Format("Power.AcConnected", _batteryPercent)
+                : LocalizationService.Format("Power.Battery", _batteryPercent);
+
     public event Action<bool>? NetworkStatusChanged;
     public event Action<string>? PowerStatusChanged;
 
@@ -244,10 +253,10 @@ public sealed class SystemMonitorService : IDisposable
         }
 
         var label = !_hasBattery
-            ? "Güç: Masaüstü (AC)"
+            ? LocalizationService.Get("Power.DesktopAc")
             : newPluggedIn
-                ? $"Güç: AC Bağlı • %{_batteryPercent}"
-                : $"Güç: Pil • %{_batteryPercent}";
+                ? LocalizationService.Format("Power.AcConnected", _batteryPercent)
+                : LocalizationService.Format("Power.Battery", _batteryPercent);
 
         if (!string.Equals(label, _lastPowerLabel, StringComparison.Ordinal))
         {

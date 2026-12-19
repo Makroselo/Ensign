@@ -19,6 +19,7 @@ public sealed class AppSettings
 
     public bool RunAtStartup { get; set; } = true;
     public bool AutoUpdateEnabled { get; set; } = true;
+    public string? Language { get; set; }
     public bool ShowAllPackSounds { get; set; } = false;
     public double Volume { get; set; } = 1.0;
     public string ActivePackId { get; set; } = PresetIds.Cyclops;

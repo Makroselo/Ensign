@@ -98,8 +98,8 @@ public static class AutoUpdater
             var result = await owner.Dispatcher.InvokeAsync(() =>
                 MessageBox.Show(
                     owner,
-                    $"Yeni sürüm mevcut: v{release.TagText}\nMevcut sürüm: v{currentVersion.Major}.{currentVersion.Minor}.{currentVersion.Build}\n\nŞimdi indirip güncellemek ister misiniz?",
-                    "Ensign Güncelleme",
+                    LocalizationService.Format("Update.PromptBody", release.TagText, $"{currentVersion.Major}.{currentVersion.Minor}.{currentVersion.Build}"),
+                    LocalizationService.Get("Update.PromptTitle"),
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Information));
 
@@ -125,7 +125,7 @@ public static class AutoUpdater
                 await owner.Dispatcher.InvokeAsync(() =>
                     MessageBox.Show(
                         owner,
-                        "GitHub Releases üzerinde hafif (.NET 10) sürüm bulunamadı.",
+                        LocalizationService.Get("Update.LightweightNotFound"),
                         "Ensign",
                         MessageBoxButton.OK,
                         MessageBoxImage.Warning));
