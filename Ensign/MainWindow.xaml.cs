@@ -124,9 +124,9 @@ public partial class MainWindow : Window
 
     public async System.Threading.Tasks.Task InitializeBackgroundAsync()
     {
-        if (_settings.AutoUpdateEnabled)
+        if (_settings.AutoUpdateEnabled && await AutoUpdater.CheckForUpdatesAsync(this))
         {
-            _ = AutoUpdater.CheckForUpdatesAsync(this);
+            return;
         }
 
         if (!_dlc.HasPackAudioFiles(PresetIds.Cyclops))

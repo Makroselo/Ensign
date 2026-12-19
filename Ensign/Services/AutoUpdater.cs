@@ -71,21 +71,21 @@ public static class AutoUpdater
         return false;
     }
 
-    public static async Task CheckForUpdatesAsync(Window owner)
+    public static async Task<bool> CheckForUpdatesAsync(Window owner)
     {
 #if DEBUG
         await Task.CompletedTask;
-        return;
+        return false;
 #else
         try
         {
             var release = await FetchLatestReleaseAsync().ConfigureAwait(false);
             if (release is null)
-                return;
+                return false;
 
             var currentVersion = NormalizeVersion(Assembly.GetExecutingAssembly().GetName().Version);
             if (release.Version <= currentVersion)
-                return;
+                return false;
 
             bool isStandalone = IsStandaloneBuild();
             var downloadUrl = isStandalone
@@ -93,24 +93,14 @@ public static class AutoUpdater
                 : release.DependentUrl ?? release.StandaloneUrl;
 
             if (string.IsNullOrWhiteSpace(downloadUrl))
-                return;
+                return false;
 
-            var result = await owner.Dispatcher.InvokeAsync(() =>
-                MessageBox.Show(
-                    owner,
-                    LocalizationService.Format("Update.PromptBody", release.TagText, $"{currentVersion.Major}.{currentVersion.Minor}.{currentVersion.Build}"),
-                    LocalizationService.Get("Update.PromptTitle"),
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Information));
-
-            if (result != MessageBoxResult.Yes)
-                return;
-
-            await DownloadAndApplyAsync(owner, downloadUrl).ConfigureAwait(false);
+            return await DownloadAndApplyAsync(owner, downloadUrl).ConfigureAwait(false);
         }
         catch
         {
             // Silently ignore network, API rate limit, or timeout failures.
+            return false;
         }
 #endif
     }
@@ -203,11 +193,11 @@ public static class AutoUpdater
         return new ReleaseInfo(normalizedVersion, rawTag, standaloneUrl, dependentUrl);
     }
 
-    private static async Task DownloadAndApplyAsync(Window owner, string downloadUrl)
+    private static async Task<bool> DownloadAndApplyAsync(Window owner, string downloadUrl)
     {
         var currentExe = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(currentExe))
-            return;
+            return false;
 
         var tempExe = Path.Combine(Path.GetTempPath(), $"Ensign_Update_{Guid.NewGuid():N}.exe");
 
@@ -230,7 +220,7 @@ public static class AutoUpdater
                         "Ensign Güncelleme Hatası",
                         MessageBoxButton.OK,
                         MessageBoxImage.Warning));
-                return;
+                return false;
             }
 
             LaunchReplaceAndRestartScript(Environment.ProcessId, tempExe, currentExe);
@@ -246,6 +236,7 @@ public static class AutoUpdater
                     Application.Current.Shutdown();
                 }
             });
+            return true;
         }
         catch
         {
@@ -257,6 +248,7 @@ public static class AutoUpdater
                     "Ensign Güncelleme Hatası",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning));
+            return false;
         }
     }
 
