@@ -20,13 +20,13 @@ A Subnautica-themed Windows desktop assistant that monitors system events (start
 
 ## Screenshots
 
-| Settings | Voice Preferences |
+| Settings | DLC Packs |
 | :---: | :---: |
-| ![Settings](docs/screenshots/settings.png) | ![Voice Preferences](docs/screenshots/voices.jpg) |
+| ![Settings](docs/screenshots/settings.png) | ![DLC Packs](docs/screenshots/dlc.png) |
 
-| Add Custom Sound | DLC Packs |
+| Voice Preferences | Add Custom Sound |
 | :---: | :---: |
-| ![Add Sound](docs/screenshots/add-sound.jpg) | ![DLC Packs](docs/screenshots/dlc.png) |
+| ![Voice Preferences](docs/screenshots/voices.jpg) | ![Add Sound](docs/screenshots/add-sound.jpg) |
 
 ---
 

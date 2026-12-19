@@ -20,13 +20,13 @@ Subnautica temalı, sistem olaylarını (açılış, internet bağlantısı, ekr
 
 ## Ekran Görüntüleri
 
-| Ayarlar | Ses Tercihleri |
+| Ayarlar | DLC Paketleri |
 | :---: | :---: |
-| ![Ayarlar](docs/screenshots/settings.png) | ![Ses Tercihleri](docs/screenshots/voices.jpg) |
+| ![Ayarlar](docs/screenshots/settings.png) | ![DLC Paketleri](docs/screenshots/dlc.png) |
 
-| Özel Ses Ekleme | DLC Paketleri |
+| Ses Tercihleri | Özel Ses Ekleme |
 | :---: | :---: |
-| ![Ses Ekleme](docs/screenshots/add-sound.jpg) | ![DLC Paketleri](docs/screenshots/dlc.png) |
+| ![Ses Tercihleri](docs/screenshots/voices.jpg) | ![Ses Ekleme](docs/screenshots/add-sound.jpg) |
 
 ---
 

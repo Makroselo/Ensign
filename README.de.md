@@ -20,13 +20,13 @@ Ein von Subnautica inspirierter Windows-Desktop-Assistent, der Systemereignisse 
 
 ## Screenshots
 
-| Einstellungen | Sound-Optionen |
+| Einstellungen | DLC-Pakete |
 | :---: | :---: |
-| ![Einstellungen](docs/screenshots/settings.png) | ![Sound-Optionen](docs/screenshots/voices.jpg) |
+| ![Einstellungen](docs/screenshots/settings.png) | ![DLC-Pakete](docs/screenshots/dlc.png) |
 
-| Eigene Sounds | DLC-Pakete |
+| Sound-Optionen | Eigene Sounds |
 | :---: | :---: |
-| ![Eigene Sounds](docs/screenshots/add-sound.jpg) | ![DLC-Pakete](docs/screenshots/dlc.png) |
+| ![Sound-Optionen](docs/screenshots/voices.jpg) | ![Eigene Sounds](docs/screenshots/add-sound.jpg) |
 
 ---
 
